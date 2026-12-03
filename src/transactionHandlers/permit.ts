@@ -48,13 +48,18 @@ class PermitTxnHandler {
     }
 
     const amount = oneToMany && isFirstToken ? totalSrcAmount : BigInt(token.amount);
-    const eip2612PermitData = await checkEIP2612PermitSupport({
-      address: token.address,
-      chainId,
-      rpcUrls,
-      owner: account,
-      permit: token.permit,
-    });
+    // Only EIP-2612 and AutoPermit need the on-chain support check. A later one-to-many entry in explicit EIP-2612 mode is covered by
+    // the first entry's permit, so it skips the check (and its RPC call) too.
+    const needsEip2612Check = permitType === PermitTypes.AutoPermit || (permitType === PermitTypes.EIP2612Permit && !(oneToMany && !isFirstToken));
+    const eip2612PermitData = needsEip2612Check
+      ? await checkEIP2612PermitSupport({
+          address: token.address,
+          chainId,
+          rpcUrls,
+          owner: account,
+          permit: token.permit,
+        })
+      : { supportsPermit: false };
     if (permitType === PermitTypes.EIP2612Permit || (permitType === PermitTypes.AutoPermit && eip2612PermitData.supportsPermit)) {
       // A later one-to-many entry for the same token is covered by the first entry's permit, so it needs no support check of its own.
       if (oneToMany && !isFirstToken) {

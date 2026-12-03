@@ -62,5 +62,7 @@ describe('domainMatchesSeparator', () => {
     expect(domainMatchesSeparator({ name: 'USDT0', version: '1', chainId: 137, verifyingContract: USDT0 }, USDT0_SEPARATOR)).toBe(false);
     // A domain pointing at another token.
     expect(domainMatchesSeparator({ name: 'USD Coin', version: '2', chainId: 137, verifyingContract: USDC }, USDT0_SEPARATOR)).toBe(false);
+    // Malformed metadata (salt not bytes32) counts as no match instead of throwing.
+    expect(domainMatchesSeparator({ name: 'USDT0', version: '1', verifyingContract: USDT0, salt: '0x01' }, USDT0_SEPARATOR)).toBe(false);
   });
 });
