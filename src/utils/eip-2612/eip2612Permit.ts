@@ -11,7 +11,7 @@ import { HexString, TokenPermitData } from '../../types';
 import { EIP2612DefaultTypes } from '../../types/eip-2612';
 import { DefaultPermit2612Params } from '../../types/permit';
 import { generateDeadline } from '../date';
-import { resolveEip2612Domain } from './domain';
+import { domainMatchesSeparator, resolveEip2612Domain } from './domain';
 import { multicall } from '../multicall';
 import { signTypedData } from '../signTypedData';
 
@@ -34,6 +34,8 @@ export const checkEIP2612PermitSupport = async ({
   permit?: TokenPermitData;
 }): Promise<{
   supportsPermit: boolean;
+  /** Why the token got no EIP-2612 permit, when the on-chain domain check is what ruled it out. */
+  reason?: string;
   data?: {
     version: string;
     name: string;
@@ -102,13 +104,19 @@ export const checkEIP2612PermitSupport = async ({
     return { supportsPermit: false };
   }
 
-  // A domain from the token list wins; otherwise the one the token's DOMAIN_SEPARATOR matches. The bare
-  // { name, version, chainId, verifyingContract } guess was signed even for tokens that use another layout, and their
-  // permits then reverted on chain (Polygon USDT0: "USDT0: INVALID-PERMIT").
+  // Sign only over a domain that hashes to the token's on-chain DOMAIN_SEPARATOR. A domain from the token list is used when it
+  // matches; otherwise the standard or salt layout that matches. The bare { name, version, chainId, verifyingContract } guess was
+  // signed even for tokens that use another layout, and their permits then reverted on chain (Polygon USDT0: "USDT0: INVALID-PERMIT").
+  const onChainSeparator = domainSeparatorResult.result as HexString;
+  const supplied = permit?.eip2612?.domain;
   const domain =
-    permit?.eip2612?.domain ?? resolveEip2612Domain({ name, version, chainId, address, domainSeparator: domainSeparatorResult.result as HexString });
+    supplied && domainMatchesSeparator(supplied, onChainSeparator)
+      ? supplied
+      : resolveEip2612Domain({ name, version, chainId, address, domainSeparator: onChainSeparator });
   if (!domain) {
-    return { supportsPermit: false };
+    const reason = `EIP-712 domain of ${address} on chain ${chainId} matches neither the standard nor the salt layout for name "${name}", version "${version}"`;
+    console.debug(`EIP-2612 permit skipped: ${reason}`);
+    return { supportsPermit: false, reason };
   }
 
   return {
@@ -129,30 +137,9 @@ export const getEIP2612PermitSignature = async (
   params: DefaultPermit2612Params,
 ): Promise<{ status: TxnStatus; code: StatusCodes; permitData?: HexString }> => {
   try {
-    const {
-      chainId,
-      spender,
-      account,
-      token,
-      signer,
-      contractVersion,
-      service,
-      name,
-      nonce,
-      version,
-      domain: resolvedDomain,
-      deadline = generateDeadline(SignatureExpiryInSecs),
-    } = params;
+    const { spender, account, token, signer, contractVersion, service, nonce, domain, deadline = generateDeadline(SignatureExpiryInSecs) } = params;
 
-    const { address } = token;
     const amount = token.amount ? BigInt(token.amount) : maxUint256;
-    const domain = token.permit?.eip2612?.domain ??
-      resolvedDomain ?? {
-        name,
-        version,
-        chainId,
-        verifyingContract: address,
-      };
 
     const message = {
       owner: account,

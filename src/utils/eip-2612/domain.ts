@@ -1,20 +1,9 @@
-import { hashDomain, pad, toHex, TypedDataDomain } from 'viem';
+import { domainSeparator as hashEip712Domain, pad, toHex, TypedDataDomain } from 'viem';
 import { HexString } from '../../types';
 
-const standardDomainTypes = [
-  { name: 'name', type: 'string' },
-  { name: 'version', type: 'string' },
-  { name: 'chainId', type: 'uint256' },
-  { name: 'verifyingContract', type: 'address' },
-];
-
-// Polygon PoS tokens (e.g. USDT0 at 0xc2132D05…) keep the meta-transaction domain: no chainId, the chain id as the salt.
-const saltDomainTypes = [
-  { name: 'name', type: 'string' },
-  { name: 'version', type: 'string' },
-  { name: 'verifyingContract', type: 'address' },
-  { name: 'salt', type: 'bytes32' },
-];
+/** True when `domain` hashes to the token's on-chain DOMAIN_SEPARATOR (viem derives the EIP712Domain field list the way wallets sign it). */
+export const domainMatchesSeparator = (domain: TypedDataDomain, domainSeparator: HexString): boolean =>
+  hashEip712Domain({ domain }).toLowerCase() === domainSeparator.toLowerCase();
 
 /**
  * The EIP-712 domain an EIP-2612 token verifies permits against, found by matching its on-chain DOMAIN_SEPARATOR. A permit
@@ -34,13 +23,13 @@ export const resolveEip2612Domain = ({
   address: HexString;
   domainSeparator: HexString;
 }): TypedDataDomain | undefined => {
-  const expected = domainSeparator.toLowerCase();
   const standard: TypedDataDomain = { name, version, chainId, verifyingContract: address };
-  if (hashDomain({ domain: standard, types: { EIP712Domain: standardDomainTypes } }).toLowerCase() === expected) {
+  if (domainMatchesSeparator(standard, domainSeparator)) {
     return standard;
   }
+  // Polygon PoS tokens (e.g. USDT0 at 0xc2132D05…) keep the meta-transaction domain: no chainId, the chain id as the salt.
   const salted: TypedDataDomain = { name, version, verifyingContract: address, salt: pad(toHex(chainId), { size: 32 }) };
-  if (hashDomain({ domain: salted, types: { EIP712Domain: saltDomainTypes } }).toLowerCase() === expected) {
+  if (domainMatchesSeparator(salted, domainSeparator)) {
     return salted;
   }
   return undefined;
