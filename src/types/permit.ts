@@ -129,6 +129,8 @@ type Permit2612BaseParams = {
   sigDeadline?: bigint;
   name: string;
   nonce: bigint;
+  /** The token's EIP-712 domain, as checkEIP2612PermitSupport resolved it. */
+  domain?: TypedDataDomain;
 } & BasePermitParams;
 
 export type DefaultPermit2612Params = {

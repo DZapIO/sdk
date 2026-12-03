@@ -1,5 +1,5 @@
 import { ethers } from 'ethers';
-import { encodeAbiParameters, maxUint256, parseAbiParameters } from 'viem';
+import { encodeAbiParameters, maxUint256, parseAbiParameters, TypedDataDomain } from 'viem';
 import { erc20PermitAbi } from '../../artifacts/ERC20Permit';
 import { config } from '../../config';
 import { Services } from '../../constants';
@@ -11,6 +11,7 @@ import { HexString, TokenPermitData } from '../../types';
 import { EIP2612DefaultTypes } from '../../types/eip-2612';
 import { DefaultPermit2612Params } from '../../types/permit';
 import { generateDeadline } from '../date';
+import { resolveEip2612Domain } from './domain';
 import { multicall } from '../multicall';
 import { signTypedData } from '../signTypedData';
 
@@ -37,6 +38,7 @@ export const checkEIP2612PermitSupport = async ({
     version: string;
     name: string;
     nonce: bigint;
+    domain: TypedDataDomain;
   };
 }> => {
   if (permit?.eip2612?.supported === false || eip2612DisabledChains.includes(chainId)) {
@@ -100,12 +102,22 @@ export const checkEIP2612PermitSupport = async ({
     return { supportsPermit: false };
   }
 
+  // A domain from the token list wins; otherwise the one the token's DOMAIN_SEPARATOR matches. The bare
+  // { name, version, chainId, verifyingContract } guess was signed even for tokens that use another layout, and their
+  // permits then reverted on chain (Polygon USDT0: "USDT0: INVALID-PERMIT").
+  const domain =
+    permit?.eip2612?.domain ?? resolveEip2612Domain({ name, version, chainId, address, domainSeparator: domainSeparatorResult.result as HexString });
+  if (!domain) {
+    return { supportsPermit: false };
+  }
+
   return {
     supportsPermit: true,
     data: {
       version,
       name,
       nonce,
+      domain,
     },
   };
 };
@@ -128,17 +140,19 @@ export const getEIP2612PermitSignature = async (
       name,
       nonce,
       version,
+      domain: resolvedDomain,
       deadline = generateDeadline(SignatureExpiryInSecs),
     } = params;
 
     const { address } = token;
     const amount = token.amount ? BigInt(token.amount) : maxUint256;
-    const domain = token.permit?.eip2612?.domain ?? {
-      name,
-      version,
-      chainId,
-      verifyingContract: address,
-    };
+    const domain = token.permit?.eip2612?.domain ??
+      resolvedDomain ?? {
+        name,
+        version,
+        chainId,
+        verifyingContract: address,
+      };
 
     const message = {
       owner: account,
