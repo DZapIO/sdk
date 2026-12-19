@@ -30,6 +30,7 @@ export type ZapBundleRequest = {
   slippage: number;
   quotesOnly?: boolean;
   estimateGas?: boolean;
+  /** @deprecated Ignored by the server. The zap integrator and its fee wallet come from the API key passed to `DZapClient.getInstance`. */
   integrator?: ZapIntegratorConfig;
   allowedDexes?: string[];
   allowedBridges?: string[];

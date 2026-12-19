@@ -14,6 +14,7 @@ export type ZapRouteRequestPoolDetails = {
   metadata?: unknown;
 };
 
+/** @deprecated Ignored by the server. The zap integrator and its fee wallet come from the API key passed to `DZapClient.getInstance`. */
 export type ZapIntegratorConfig = {
   id: string;
   feeBps: number;
@@ -46,6 +47,7 @@ export type ZapBuildTxnRequest = {
   refundee: string;
   slippage: number;
   account: string;
+  /** @deprecated Ignored by the server. The zap integrator and its fee wallet come from the API key passed to `DZapClient.getInstance`. */
   integrator?: ZapIntegratorConfig;
   permitData?: string;
   preExecutionStepsData?: ZapPreExecutionStepData[];
