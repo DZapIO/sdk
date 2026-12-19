@@ -128,7 +128,7 @@ const dZapWithCustomRpc = DZapClient.getInstance('YOUR_API_KEY', customRpcUrls);
 
 ### Zap Operations
 
-> **Integrator:** The `integrator` field on `ZapBuildTxnRequest` and `ZapBundleRequest` is deprecated. The server ignores it and takes the zap integrator and its fee wallet from the API key passed to `DZapClient.getInstance(apiKey)`. Leave `integrator` out of new requests.
+> **Integrator:** Zap requests have no `integrator` field. The server takes the zap integrator and its fee wallet from the API key passed to `DZapClient.getInstance(apiKey)`.
 
 #### Get Zap Quote
 

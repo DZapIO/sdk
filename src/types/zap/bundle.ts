@@ -1,5 +1,5 @@
 import { HexString } from '..';
-import { ZapIntegratorConfig, ZapRouteRequestPoolDetails, ZapRouteRequestPositionDetails } from './build';
+import { ZapRouteRequestPoolDetails, ZapRouteRequestPositionDetails } from './build';
 import { ZapPathAction } from './path';
 import { ZapPreExecutionStepData } from './step';
 
@@ -30,8 +30,6 @@ export type ZapBundleRequest = {
   slippage: number;
   quotesOnly?: boolean;
   estimateGas?: boolean;
-  /** @deprecated Ignored by the server. The zap integrator and its fee wallet come from the API key passed to `DZapClient.getInstance`. */
-  integrator?: ZapIntegratorConfig;
   allowedDexes?: string[];
   allowedBridges?: string[];
   preExecutionStepsData?: ZapPreExecutionStepData[];

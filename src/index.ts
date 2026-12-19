@@ -60,7 +60,7 @@ import {
 } from './types';
 import { PsbtInput, PsbtOutput } from './types/btc';
 import { DecodeTxnDataClientParams, DecodeTxnDataClientParamsWithoutService, DecodeTxnDataResponse, SwapAmountsPatchResult } from './types/decoder';
-import { ZapIntegratorConfig, ZapStatusResponse } from './types/zap';
+import { ZapStatusResponse } from './types/zap';
 import { getTokensPairKey } from './utils';
 import { classifyAddress } from './utils/address';
 import { patchSwapAmountsFromTx } from './utils/decoder/swap';
@@ -145,7 +145,6 @@ export {
   ProtocolSlippageErrorDetails,
   ProtocolUnknownErrorDetails,
   UnavailableRoutes,
-  ZapIntegratorConfig,
   ZapStatusResponse,
   ZcashTxData,
   type AllowanceType,

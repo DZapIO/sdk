@@ -1,7 +1,7 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "removeComments": false,
+    "removeComments": true,
     "sourceMap": false,
     "declarationMap": false,
     "incremental": false
