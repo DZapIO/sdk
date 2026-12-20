@@ -1,7 +1,7 @@
 import { AxiosError } from 'axios';
 import { AtomicReadyWalletRejectedUpgradeError, decodeAbiParameters, parseAbiParameters } from 'viem';
 import { StatusCodes, TxnStatus } from '../enums';
-import { HexString } from '../types';
+import { contractErrorActions, ContractErrorResponse, DZapTransactionResponse, HexString } from '../types';
 import { TransactionError } from '../types/error';
 
 export const BRIDGE_ERRORS = {
@@ -24,6 +24,57 @@ export const getRevertMsg = (res: string) => {
 
 export const isAxiosError = (error: unknown): error is AxiosError => {
   return Boolean(error) && (error as AxiosError).isAxiosError;
+};
+
+type ApiErrorBody = Partial<Pick<ContractErrorResponse, 'message' | 'code' | 'action' | 'details'>>;
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
+
+const isContractErrorAction = (value: unknown): value is keyof typeof contractErrorActions =>
+  typeof value === 'string' && Object.prototype.hasOwnProperty.call(contractErrorActions, value);
+
+const parseApiErrorBody = (data: unknown): ApiErrorBody => {
+  const body = isRecord(data) ? data : {};
+  const nested = isRecord(body.error) ? body.error : {};
+  const field = (key: keyof ApiErrorBody) => nested[key] ?? body[key];
+  const message = field('message');
+  const code = field('code');
+  const action = field('action');
+  return {
+    message: typeof message === 'string' ? message : undefined,
+    code: typeof code === 'number' ? code : undefined,
+    action: isContractErrorAction(action) ? action : undefined,
+    details: field('details'),
+  };
+};
+
+const toStructuredErrorResponse = (errorMsg: string, body: ApiErrorBody, httpStatus: number): DZapTransactionResponse => ({
+  status: TxnStatus.error,
+  errorMsg,
+  error: body.message,
+  code: body.code ?? httpStatus,
+  action: body.action,
+  details: body.details,
+});
+
+const hasStructuredError = (data: unknown, body: ApiErrorBody) => (isRecord(data) && isRecord(data.error)) || body.action !== undefined;
+
+export const toApiTxnErrorResponse = (error: AxiosError): DZapTransactionResponse => {
+  const httpStatus = error.response?.status;
+  const data = error.response?.data;
+  const body = parseApiErrorBody(data);
+  if (httpStatus === StatusCodes.SimulationFailure) {
+    return toStructuredErrorResponse('Simulation Failed', body, httpStatus);
+  }
+  if (httpStatus === StatusCodes.BadRequest && hasStructuredError(data, body)) {
+    return toStructuredErrorResponse(body.message ?? 'Request Rejected', body, httpStatus);
+  }
+  return {
+    status: TxnStatus.error,
+    errorMsg: 'Params Failed: ' + JSON.stringify(isRecord(data) ? data.message : undefined),
+    error: data ?? error,
+    code: httpStatus ?? StatusCodes.Error,
+  };
 };
 
 export const handleViemTransactionError = ({ error }: { error: any }): TransactionError => {

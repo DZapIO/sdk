@@ -7,7 +7,6 @@ import { PermitTypes } from '../constants/permit';
 import { ContractVersion, StatusCodes, TxnStatus } from '../enums';
 import {
   AdditionalInfo,
-  ContractErrorResponse,
   DZapTransactionResponse,
   GaslessTradeBuildTxnResponse,
   HexString,
@@ -18,7 +17,7 @@ import { isTypeSigner } from '../utils';
 import { generateApprovalBatchCalls } from '../utils/eip-5792/batchApproveTokens';
 import { BatchCallParams, sendBatchCalls } from '../utils/eip-5792/sendBatchCalls';
 import { waitForBatchTransactionReceipt } from '../utils/eip-5792/waitForBatchTransactionReceipt';
-import { handleViemTransactionError, isAxiosError } from '../utils/errors';
+import { handleViemTransactionError, isAxiosError, toApiTxnErrorResponse } from '../utils/errors';
 import { HyperLiquidTxHandler } from './hyperliquid';
 import PermitTxnHandler from './permit';
 
@@ -163,24 +162,10 @@ class TradeTxnHandler {
 
       console.log('Using viem walletClient - sending regular transaction.');
       return this.sendTransaction(signer, txnParams, chainId, additionalInfo, updatedQuotes);
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.log({ error });
       if (isAxiosError(error)) {
-        if (error?.response?.status === StatusCodes.SimulationFailure) {
-          return {
-            status: TxnStatus.error,
-            errorMsg: 'Simulation Failed',
-            error: (error.response?.data as ContractErrorResponse).message,
-            code: (error.response?.data as ContractErrorResponse).code,
-            action: (error.response?.data as ContractErrorResponse).action,
-          };
-        }
-        return {
-          status: TxnStatus.error,
-          errorMsg: 'Params Failed: ' + JSON.stringify((error?.response?.data as any)?.message),
-          error: error?.response?.data ?? error,
-          code: error?.response?.status ?? StatusCodes.Error,
-        };
+        return toApiTxnErrorResponse(error);
       }
       return handleViemTransactionError({ error });
     }
@@ -213,7 +198,9 @@ class TradeTxnHandler {
         });
       }
 
-      const permitType = request.hasPermit2ApprovalForAllTokens ? PermitTypes.PermitBatchWitnessTransferFrom : PermitTypes.EIP2612Permit;
+      const permitType =
+        buildTxnResponseData.transaction.permitType ??
+        (request.hasPermit2ApprovalForAllTokens ? PermitTypes.PermitBatchWitnessTransferFrom : PermitTypes.EIP2612Permit);
 
       const txId = buildTxnResponseData.txId;
       const resp = await PermitTxnHandler.signGaslessUserIntent({
@@ -228,13 +215,13 @@ class TradeTxnHandler {
         rpcUrls,
         sender: request.sender,
         spender,
-        permitType,
         signer,
         gasless: true,
         txId,
         service: 'trade',
         contractVersion: ContractVersion.v2,
         ...buildTxnResponseData.transaction,
+        permitType,
       });
 
       if (resp.status === TxnStatus.success && resp.data) {
@@ -276,24 +263,10 @@ class TradeTxnHandler {
         };
       }
       throw new Error('Gasless Transaction Failed');
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.log({ error });
       if (isAxiosError(error)) {
-        if (error?.response?.status === StatusCodes.SimulationFailure) {
-          return {
-            status: TxnStatus.error,
-            errorMsg: 'Simulation Failed',
-            error: (error.response?.data as ContractErrorResponse).message,
-            code: (error.response?.data as ContractErrorResponse).code,
-            action: (error.response?.data as ContractErrorResponse).action,
-          };
-        }
-        return {
-          status: TxnStatus.error,
-          errorMsg: 'Params Failed: ' + JSON.stringify((error?.response?.data as any)?.message),
-          error: error?.response?.data ?? error,
-          code: error?.response?.status ?? StatusCodes.Error,
-        };
+        return toApiTxnErrorResponse(error);
       }
       return handleViemTransactionError({ error });
     }

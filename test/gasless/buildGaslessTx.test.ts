@@ -1,0 +1,267 @@
+import { AxiosError, AxiosHeaders, AxiosResponse } from 'axios';
+import { WalletClient } from 'viem';
+import { executeGaslessTxnData, fetchTradeBuildTxnData } from '../../src/api';
+import { PermitTypes } from '../../src/constants/permit';
+import { GaslessTxType } from '../../src/constants';
+import { StatusCodes, TxnStatus } from '../../src/enums';
+import PermitTxnHandler from '../../src/transactionHandlers/permit';
+import TradeTxnHandler from '../../src/transactionHandlers/trade';
+import { GaslessPermitType, GaslessTradeBuildTxnResponse, TradeBuildTxnRequest } from '../../src/types';
+
+jest.mock('../../src/api', () => ({
+  executeGaslessTxnData: jest.fn(),
+  fetchTradeBuildTxnData: jest.fn(),
+}));
+
+const mockedExecute = jest.mocked(executeGaslessTxnData);
+const mockedFetchBuild = jest.mocked(fetchTradeBuildTxnData);
+
+const SENDER = '0x4ab9F97585B0161f1aDa8484B209C44be54dad73';
+const SPENDER = '0x89c6340B1a1f4b25D36cd8B063D49045caF3f818';
+const TOKEN = '0xaf88d065e77c8cC2239327C5EDb3A432268e5831';
+const TX_ID = '0x1111111111111111111111111111111111111111111111111111111111111111';
+
+const buildRequest = (hasPermit2ApprovalForAllTokens: boolean): TradeBuildTxnRequest => ({
+  fromChain: 42161,
+  sender: SENDER,
+  refundee: SENDER,
+  gasless: true,
+  hasPermit2ApprovalForAllTokens,
+  data: [
+    {
+      amount: '1000000',
+      srcToken: TOKEN,
+      destToken: TOKEN,
+      toChain: 8453,
+      protocol: 'across',
+      recipient: SENDER,
+      slippage: 1,
+    },
+  ],
+});
+
+const buildTxnData = (permitType?: GaslessPermitType): GaslessTradeBuildTxnResponse => ({
+  status: 'success',
+  txId: TX_ID,
+  transaction: {
+    executorFeesHash: TX_ID,
+    adapterDataHash: TX_ID,
+    txType: GaslessTxType.bridge,
+    value: '0',
+    ...(permitType ? { permitType } : {}),
+  },
+  quotes: {},
+  gasless: true,
+  onlySwapData: false,
+});
+
+const axiosErrorWith = (status: number, data: unknown): AxiosError => {
+  const response: AxiosResponse = { status, statusText: '', data, headers: {}, config: { headers: new AxiosHeaders() } };
+  return new AxiosError('Request failed', AxiosError.ERR_BAD_REQUEST, response.config, undefined, response);
+};
+
+const runGasless = (hasPermit2ApprovalForAllTokens: boolean, txnData: GaslessTradeBuildTxnResponse) =>
+  TradeTxnHandler.buildGaslessTxAndSignPermit({
+    request: buildRequest(hasPermit2ApprovalForAllTokens),
+    signer: {} as WalletClient,
+    rpcUrls: [],
+    spender: SPENDER,
+    txnData,
+  });
+
+describe('TradeTxnHandler.buildGaslessTxAndSignPermit', () => {
+  let signSpy: jest.SpyInstance;
+
+  beforeEach(() => {
+    jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    signSpy = jest.spyOn(PermitTxnHandler, 'signGaslessUserIntent').mockResolvedValue({
+      status: TxnStatus.success,
+      code: StatusCodes.Success,
+      data: { type: PermitTypes.PermitBatchWitnessTransferFrom, batchPermitData: '0xabcd' },
+    });
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    mockedExecute.mockReset();
+    mockedFetchBuild.mockReset();
+  });
+
+  describe('permit type to sign', () => {
+    it('signs the permit type the backend asks for, even when Permit2 approval exists for all tokens', async () => {
+      mockedExecute.mockResolvedValue({ status: TxnStatus.success, txnHash: TX_ID });
+
+      await runGasless(true, buildTxnData(PermitTypes.EIP2612Permit));
+
+      expect(signSpy).toHaveBeenCalledWith(expect.objectContaining({ permitType: PermitTypes.EIP2612Permit }));
+    });
+
+    it('signs a batch Permit2 witness when the backend names no permit type and Permit2 approval exists', async () => {
+      mockedExecute.mockResolvedValue({ status: TxnStatus.success, txnHash: TX_ID });
+
+      await runGasless(true, buildTxnData());
+
+      expect(signSpy).toHaveBeenCalledWith(expect.objectContaining({ permitType: PermitTypes.PermitBatchWitnessTransferFrom }));
+    });
+
+    it('signs an EIP-2612 permit when the backend names no permit type and Permit2 approval is missing', async () => {
+      mockedExecute.mockResolvedValue({ status: TxnStatus.success, txnHash: TX_ID });
+
+      await runGasless(false, buildTxnData());
+
+      expect(signSpy).toHaveBeenCalledWith(expect.objectContaining({ permitType: PermitTypes.EIP2612Permit }));
+    });
+  });
+
+  describe('executeTx failures', () => {
+    const details = { expected: 'EIP2612Permit', received: 'PermitBatchWitnessTransferFrom' };
+
+    it('returns RE_SIGN with the backend code and details when executeTx rejects a permit-type mismatch with 400', async () => {
+      mockedExecute.mockRejectedValue(
+        axiosErrorWith(400, {
+          message: 'Signed permit type does not match',
+          status: 'error',
+          error: { code: -3201, action: 'RE_SIGN', message: 'Signed permit type does not match', hint: 'Sign again', details },
+        }),
+      );
+
+      const result = await runGasless(true, buildTxnData(PermitTypes.EIP2612Permit));
+
+      expect(result).toEqual({
+        status: TxnStatus.error,
+        errorMsg: 'Signed permit type does not match',
+        error: 'Signed permit type does not match',
+        code: -3201,
+        action: 'RE_SIGN',
+        details,
+      });
+    });
+
+    it('reads code and action from the top level of a 400 body sent by older backends', async () => {
+      mockedExecute.mockRejectedValue(axiosErrorWith(400, { status: 'error', code: -3201, action: 'RE_SIGN', message: 'Sign again', details }));
+
+      const result = await runGasless(true, buildTxnData());
+
+      expect(result).toEqual({ status: TxnStatus.error, errorMsg: 'Sign again', error: 'Sign again', code: -3201, action: 'RE_SIGN', details });
+    });
+
+    it('keeps the backend code of a 400 whose action this SDK version does not know', async () => {
+      mockedExecute.mockRejectedValue(axiosErrorWith(400, { status: 'error', error: { code: -3999, action: 'NEW_ACTION', message: 'Rejected' } }));
+
+      const result = await runGasless(true, buildTxnData());
+
+      expect(result).toEqual({ status: TxnStatus.error, errorMsg: 'Rejected', error: 'Rejected', code: -3999 });
+    });
+
+    it('returns the nested code, action and details when executeTx fails simulation with 417', async () => {
+      const simulationDetails = { recommendedSlippage: '2', receivedAmount: '90', expectedAmount: '100' };
+      mockedExecute.mockRejectedValue(
+        axiosErrorWith(417, {
+          message: 'Slippage too low',
+          status: 'error',
+          error: { code: -3010, action: 'INCREASE_SLIPPAGE', message: 'Slippage too low', details: simulationDetails },
+        }),
+      );
+
+      const result = await runGasless(true, buildTxnData());
+
+      expect(result).toEqual({
+        status: TxnStatus.error,
+        errorMsg: 'Simulation Failed',
+        error: 'Slippage too low',
+        code: -3010,
+        action: 'INCREASE_SLIPPAGE',
+        details: simulationDetails,
+      });
+    });
+
+    it('still reads code and action from the top level of a 417 body sent by older backends', async () => {
+      mockedExecute.mockRejectedValue(
+        axiosErrorWith(417, { status: 'error', code: -3010, action: 'TRY_ANOTHER_ROUTE', message: 'Execution reverted' }),
+      );
+
+      const result = await runGasless(true, buildTxnData());
+
+      expect(result).toEqual({
+        status: TxnStatus.error,
+        errorMsg: 'Simulation Failed',
+        error: 'Execution reverted',
+        code: -3010,
+        action: 'TRY_ANOTHER_ROUTE',
+      });
+    });
+
+    it('keeps the HTTP status and raw body for a 400 that carries no structured error', async () => {
+      const body = { message: 'txId is required', status: 'error' };
+      mockedExecute.mockRejectedValue(axiosErrorWith(400, body));
+
+      const result = await runGasless(true, buildTxnData());
+
+      expect(result).toEqual({
+        status: TxnStatus.error,
+        errorMsg: 'Params Failed: "txId is required"',
+        error: body,
+        code: 400,
+      });
+    });
+  });
+
+  describe('executeTx failures outside the structured statuses', () => {
+    it('keeps the raw validation messages in errorMsg for a 400 whose message is a list', async () => {
+      const body = { message: ['amount must be positive', 'txId is required'], code: 400 };
+      mockedExecute.mockRejectedValue(axiosErrorWith(400, body));
+
+      const result = await runGasless(true, buildTxnData());
+
+      expect(result).toEqual({
+        status: TxnStatus.error,
+        errorMsg: 'Params Failed: ["amount must be positive","txId is required"]',
+        error: body,
+        code: 400,
+      });
+    });
+
+    it('returns Request Rejected for a structured 400 that carries no message', async () => {
+      mockedExecute.mockRejectedValue(axiosErrorWith(400, { status: 'error', error: { code: -3201, action: 'RE_SIGN' } }));
+
+      const result = await runGasless(true, buildTxnData());
+
+      expect(result).toEqual({ status: TxnStatus.error, errorMsg: 'Request Rejected', code: -3201, action: 'RE_SIGN' });
+    });
+
+    it('keeps the HTTP status and raw body for a 500', async () => {
+      const body = { message: 'Internal error', status: 'error', error: { code: -1, action: 'RETRY' } };
+      mockedExecute.mockRejectedValue(axiosErrorWith(500, body));
+
+      const result = await runGasless(true, buildTxnData());
+
+      expect(result).toEqual({ status: TxnStatus.error, errorMsg: 'Params Failed: "Internal error"', error: body, code: 500 });
+    });
+
+    it('returns the generic error code when the request gets no response', async () => {
+      const networkError = new AxiosError('Network Error', AxiosError.ERR_NETWORK);
+      mockedExecute.mockRejectedValue(networkError);
+
+      const result = await runGasless(true, buildTxnData());
+
+      expect(result).toEqual({ status: TxnStatus.error, errorMsg: 'Params Failed: undefined', error: networkError, code: StatusCodes.Error });
+    });
+  });
+
+  describe('buildAndSendTransaction failures', () => {
+    it('returns the nested code and action when buildTx fails simulation with 417', async () => {
+      mockedFetchBuild.mockRejectedValue(
+        axiosErrorWith(417, { message: 'No route', status: 'error', error: { code: -3002, action: 'TRY_ANOTHER_ROUTE', message: 'No route' } }),
+      );
+
+      const result = await TradeTxnHandler.buildAndSendTransaction({
+        request: { ...buildRequest(false), gasless: false },
+        signer: {} as WalletClient,
+        batchTransaction: false,
+        rpcUrls: [],
+      });
+
+      expect(result).toEqual({ status: TxnStatus.error, errorMsg: 'Simulation Failed', error: 'No route', code: -3002, action: 'TRY_ANOTHER_ROUTE' });
+    });
+  });
+});
