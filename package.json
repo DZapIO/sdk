@@ -112,7 +112,7 @@
     "ethers": "5.7.2",
     "node-cache": "^5.1.2",
     "tonweb": "^0.0.66",
-    "viem": "2.56.5"
+    "viem": "2.58.14"
   },
   "repository": {
     "type": "git",
