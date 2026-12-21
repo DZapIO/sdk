@@ -98,9 +98,10 @@ class DZapClient {
   }
 
   /**
-   * Returns the singleton instance of DZapClient with optional custom RPC configuration.
+   * Returns the singleton instance of DZapClient with an optional API key and custom RPC configuration.
    * This ensures only one instance of the client exists throughout the application lifecycle.
    *
+   * @param apiKey - Optional DZap API key, sent as `x-api-key`; the server uses it to set the zap integrator and fee wallet
    * @param rpcUrlsByChainId - Optional mapping of chain IDs to custom RPC URLs for blockchain interactions
    * @returns The singleton DZapClient instance
    *
@@ -109,8 +110,8 @@ class DZapClient {
    * // Basic initialization
    * const client = DZapClient.getInstance();
    *
-   * // With custom RPC URLs
-   * const clientWithRpc = DZapClient.getInstance({
+   * // With an API key and custom RPC URLs
+   * const clientWithRpc = DZapClient.getInstance('YOUR_API_KEY', {
    *   1: ['https://eth.llamarpc.com'],
    *   42161: ['https://arbitrum.llamarpc.com']
    * });

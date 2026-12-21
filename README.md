@@ -46,6 +46,9 @@ import { DZapClient } from '@dzapio/sdk';
 // Basic initialization
 const dZap = DZapClient.getInstance();
 
+// With an API key (sets the integrator and fee wallet for zaps)
+const dZapWithApiKey = DZapClient.getInstance('YOUR_API_KEY');
+
 // With custom RPC URLs (optional)
 const customRpcUrls = {
   1: ['https://eth.llamarpc.com'], // Ethereum mainnet
@@ -55,7 +58,7 @@ const customRpcUrls = {
 
 // Initialize with custom RPC URLs
 // This is useful if you want to use specific RPC endpoints instead of the defaults.
-const dZapWithCustomRpc = DZapClient.getInstance(customRpcUrls);
+const dZapWithCustomRpc = DZapClient.getInstance('YOUR_API_KEY', customRpcUrls);
 ```
 
 ---
@@ -124,6 +127,8 @@ const dZapWithCustomRpc = DZapClient.getInstance(customRpcUrls);
 ---
 
 ### Zap Operations
+
+> **Integrator:** Zap requests have no `integrator` field. The server takes the zap integrator and its fee wallet from the API key passed to `DZapClient.getInstance(apiKey)`.
 
 #### Get Zap Quote
 
