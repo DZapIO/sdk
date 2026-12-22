@@ -113,6 +113,57 @@ describe('TradeTxnHandler.buildGaslessTxAndSignPermit', () => {
     });
   });
 
+  describe('payload sent to executeTx', () => {
+    const PERMIT_DATA = '0x1234';
+    const SIGNATURE = '0x5678';
+
+    const runWithCallback = async (permitType: GaslessPermitType) => {
+      const txnStatusCallback = jest.fn();
+      const request = buildRequest(false);
+      request.data[0].permitData = PERMIT_DATA;
+      mockedExecute.mockResolvedValue({ status: TxnStatus.success, txnHash: TX_ID });
+      const result = await TradeTxnHandler.buildGaslessTxAndSignPermit({
+        request,
+        signer: {} as WalletClient,
+        rpcUrls: [],
+        spender: SPENDER,
+        txnData: buildTxnData(permitType),
+        txnStatusCallback,
+      });
+      return { result, txnStatusCallback };
+    };
+
+    it('sends the token permits and the signed intent for an EIP-2612 permit', async () => {
+      signSpy.mockResolvedValue({
+        status: TxnStatus.success,
+        code: StatusCodes.Success,
+        data: { type: PermitTypes.EIP2612Permit, signature: SIGNATURE, nonce: BigInt(7), deadline: BigInt(1900000000) },
+      });
+
+      const { result, txnStatusCallback } = await runWithCallback(PermitTypes.EIP2612Permit);
+
+      expect(mockedExecute).toHaveBeenCalledWith({
+        chainId: 42161,
+        txId: TX_ID,
+        permit: {
+          permitData: [{ token: TOKEN, amount: '1000000', permit: PERMIT_DATA }],
+          gaslessIntentNonce: '7',
+          gaslessIntentSignature: SIGNATURE,
+          gaslessIntentDeadline: '1900000000',
+        },
+      });
+      expect(result).toEqual({ status: TxnStatus.success, code: StatusCodes.Success, txnHash: TX_ID });
+      expect(txnStatusCallback).toHaveBeenCalledWith(TxnStatus.waitingForExecution);
+    });
+
+    it('sends only the batch permit for a batch Permit2 witness', async () => {
+      const { result } = await runWithCallback(PermitTypes.PermitBatchWitnessTransferFrom);
+
+      expect(mockedExecute).toHaveBeenCalledWith({ chainId: 42161, txId: TX_ID, permit: { batchPermitData: '0xabcd' } });
+      expect(result).toEqual({ status: TxnStatus.success, code: StatusCodes.Success, txnHash: TX_ID });
+    });
+  });
+
   describe('executeTx failures', () => {
     const details = { expected: 'EIP2612Permit', received: 'PermitBatchWitnessTransferFrom' };
 
