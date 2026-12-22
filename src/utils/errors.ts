@@ -59,6 +59,9 @@ const toStructuredErrorResponse = (errorMsg: string, body: ApiErrorBody, httpSta
 
 const hasStructuredError = (data: unknown, body: ApiErrorBody) => (isRecord(data) && isRecord(data.error)) || body.action !== undefined;
 
+const isRejectedRequestStatus = (httpStatus?: number): httpStatus is StatusCodes.BadRequest | StatusCodes.NotFound =>
+  httpStatus === StatusCodes.BadRequest || httpStatus === StatusCodes.NotFound;
+
 export const toApiTxnErrorResponse = (error: AxiosError): DZapTransactionResponse => {
   const httpStatus = error.response?.status;
   const data = error.response?.data;
@@ -66,7 +69,7 @@ export const toApiTxnErrorResponse = (error: AxiosError): DZapTransactionRespons
   if (httpStatus === StatusCodes.SimulationFailure) {
     return toStructuredErrorResponse('Simulation Failed', body, httpStatus);
   }
-  if (httpStatus === StatusCodes.BadRequest && hasStructuredError(data, body)) {
+  if (isRejectedRequestStatus(httpStatus) && hasStructuredError(data, body)) {
     return toStructuredErrorResponse(body.message ?? 'Request Rejected', body, httpStatus);
   }
   return {

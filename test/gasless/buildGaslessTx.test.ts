@@ -153,6 +153,31 @@ describe('TradeTxnHandler.buildGaslessTxAndSignPermit', () => {
       expect(result).toEqual({ status: TxnStatus.error, errorMsg: 'Rejected', error: 'Rejected', code: -3999 });
     });
 
+    it('returns RETRY with the backend code when executeTx answers 404 for a missing or expired transaction', async () => {
+      const message = 'Gasless transaction data not found or expired';
+      mockedExecute.mockRejectedValue(
+        axiosErrorWith(404, { message, status: 'error', error: { code: -3202, action: 'RETRY', message, hint: 'Build the transaction again' } }),
+      );
+
+      const result = await runGasless(true, buildTxnData());
+
+      expect(result).toEqual({ status: TxnStatus.error, errorMsg: message, error: message, code: -3202, action: 'RETRY' });
+    });
+
+    it('keeps the HTTP status and raw body for a 404 that carries no structured error', async () => {
+      const body = { message: 'Cannot POST /v1/gasless/executeTx', statusCode: 404 };
+      mockedExecute.mockRejectedValue(axiosErrorWith(404, body));
+
+      const result = await runGasless(true, buildTxnData());
+
+      expect(result).toEqual({
+        status: TxnStatus.error,
+        errorMsg: 'Params Failed: "Cannot POST /v1/gasless/executeTx"',
+        error: body,
+        code: 404,
+      });
+    });
+
     it('returns the nested code, action and details when executeTx fails simulation with 417', async () => {
       const simulationDetails = { recommendedSlippage: '2', receivedAmount: '90', expectedAmount: '100' };
       mockedExecute.mockRejectedValue(
