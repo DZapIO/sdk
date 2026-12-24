@@ -28,10 +28,13 @@ export const isAxiosError = <T = unknown>(error: unknown): error is AxiosError<T
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 
+const withNestedErrorAsDefaults = (answer: Record<string, unknown>): Record<string, unknown> =>
+  isRecord(answer.error) ? { ...answer.error, ...answer } : answer;
+
 export const getServiceErrorFields = (error: unknown): ServiceErrorFields => {
-  const body = isAxiosError(error) ? error.response?.data : undefined;
-  if (!isRecord(body)) return {};
-  const { errorCode, kind, action, retryable, retryAfter, requestId } = isRecord(body.error) ? { ...body.error, ...body } : body;
+  const answer = isAxiosError(error) ? error.response?.data : undefined;
+  if (!isRecord(answer)) return {};
+  const { errorCode, kind, action, retryable, retryAfter, requestId } = withNestedErrorAsDefaults(answer);
   return {
     ...(typeof errorCode === 'string' && { errorCode }),
     ...(typeof kind === 'string' && { kind }),

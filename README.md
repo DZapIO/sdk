@@ -208,7 +208,7 @@ if (result.status !== TxnStatus.success) {
 }
 ```
 
-`buildTradeTxn()`, `buildZapTxn()`, `getTradeQuotes()`, `getZapQuote()` and the broadcast step of a HyperLiquid `trade()` throw the request error. Read the same fields from it with `getServiceErrorFields(error)`.
+`buildTradeTxn()`, `buildZapTxn()`, `getTradeQuotes()`, `getZapQuote()` and the broadcast step of a HyperLiquid `trade()` throw the request error. Read the same fields from it with `getServiceErrorFields(error)`. It returns `{}` for an error that is not an API answer. Some answers, such as a failed gasless send, put part of the fields in a nested `error` object. The SDK reads both places, and a field at the top level wins.
 
 ---
 
