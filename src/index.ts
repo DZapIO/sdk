@@ -60,11 +60,13 @@ import {
 } from './types';
 import { PsbtInput, PsbtOutput } from './types/btc';
 import { DecodeTxnDataClientParams, DecodeTxnDataClientParamsWithoutService, DecodeTxnDataResponse, SwapAmountsPatchResult } from './types/decoder';
+import { ServiceErrorFields } from './types/error';
 import { ZapStatusResponse } from './types/zap';
 import { getTokensPairKey } from './utils';
 import { classifyAddress } from './utils/address';
 import { patchSwapAmountsFromTx } from './utils/decoder/swap';
 import { checkEIP2612PermitSupport } from './utils/eip-2612/eip2612Permit';
+import { getServiceErrorFields } from './utils/errors';
 import { extendViemChain } from './utils/extendViemChain';
 import { formatToken } from './utils/tokens';
 
@@ -98,6 +100,7 @@ export {
   FeeDetails,
   formatToken,
   GaslessTradeBuildTxnResponse,
+  getServiceErrorFields,
   getTokensPairKey,
   HexString,
   HyperLiquidTxData,
@@ -110,6 +113,7 @@ export {
   PsbtOutput,
   QuoteFilter,
   QuoteFilters,
+  ServiceErrorFields,
   Services,
   SignatureCallbackParams,
   SignatureExpiryInSecs,
