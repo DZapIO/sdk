@@ -198,7 +198,7 @@ When the API refuses to build a transaction, or to send a gasless one, the resul
 | `retryAfter` | `number`  | Seconds to wait before a retry.                                                      |
 | `requestId`  | `string`  | The ID to give to DZap support.                                                      |
 
-The API can add new codes, kinds and actions at any time, so handle values you do not know. `code` stays a number, as before.
+The API can add new codes, kinds and actions at any time, so handle values you do not know. `code` stays a number, as before. `action` is now typed as `string`. It used to be one of the names in `contractErrorActions`, so check the value before you use it as one of those names.
 
 ```typescript
 const result = await client.zap({ request, signer });

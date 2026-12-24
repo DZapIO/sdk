@@ -246,10 +246,17 @@ describe('tradeGasless()', () => {
   });
 
   it('returns the service fields of a failed send', async () => {
-    const unconfirmed = { errorCode: 'BROADCAST_UNCONFIRMED', kind: 'UPSTREAM', action: 'CONTACT_SUPPORT', retryable: false, requestId: 'an-id' };
-    const body = { statusCode: 400, message: 'The transaction may already have been sent', ...unconfirmed };
+    const codeFields = { errorCode: 'BROADCAST_UNCONFIRMED', kind: 'UPSTREAM', retryable: false };
+    const body = {
+      statusCode: 417,
+      status: 'error',
+      message: 'The transaction may already have been sent',
+      error: { code: -1001, message: 'The transaction may already have been sent', action: 'CONTACT_SUPPORT', ...codeFields },
+      requestId: 'an-id',
+      ...codeFields,
+    };
     answers['/trade/v1/buildTx'] = { status: 200, body: { txId: '0x01', transaction: {} } };
-    answers['/trade/v1/gasless/executeTx'] = { status: 400, body };
+    answers['/trade/v1/gasless/executeTx'] = { status: 417, body };
     jest.spyOn(permitHandler, 'signGaslessUserIntent').mockResolvedValue({
       status: 'success',
       code: 200,
@@ -258,10 +265,12 @@ describe('tradeGasless()', () => {
 
     expect(await tradeGasless()).toStrictEqual({
       status: 'error',
-      errorMsg: 'Params Failed: "The transaction may already have been sent"',
-      error: body,
-      code: 400,
-      ...unconfirmed,
+      errorMsg: 'Simulation Failed',
+      error: 'The transaction may already have been sent',
+      code: undefined,
+      action: 'CONTACT_SUPPORT',
+      requestId: 'an-id',
+      ...codeFields,
     });
   });
 });
@@ -309,6 +318,13 @@ describe('getServiceErrorFields()', () => {
     const error = await client.buildTradeTxn(tradeRequest).catch((thrown: unknown) => thrown);
 
     expect(getServiceErrorFields(error)).toStrictEqual(allowanceMissing);
+  });
+
+  it('prefers a field of the answer over the same field of its nested error', async () => {
+    answers['/trade/v1/buildTx'] = { status: 400, body: { requestId: 'outer', error: { requestId: 'inner', action: 'RE_SIGN' } } };
+    const error = await client.buildTradeTxn(tradeRequest).catch((thrown: unknown) => thrown);
+
+    expect(getServiceErrorFields(error)).toStrictEqual({ requestId: 'outer', action: 'RE_SIGN' });
   });
 
   it('returns nothing for an error that is not an answer of the service', () => {

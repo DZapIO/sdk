@@ -31,7 +31,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 export const getServiceErrorFields = (error: unknown): ServiceErrorFields => {
   const body = isAxiosError(error) ? error.response?.data : undefined;
   if (!isRecord(body)) return {};
-  const { errorCode, kind, action, retryable, retryAfter, requestId } = body;
+  const { errorCode, kind, action, retryable, retryAfter, requestId } = isRecord(body.error) ? { ...body.error, ...body } : body;
   return {
     ...(typeof errorCode === 'string' && { errorCode }),
     ...(typeof kind === 'string' && { kind }),
