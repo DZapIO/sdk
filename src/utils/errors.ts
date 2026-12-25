@@ -2,7 +2,7 @@ import { AxiosError } from 'axios';
 import { AtomicReadyWalletRejectedUpgradeError, decodeAbiParameters, parseAbiParameters } from 'viem';
 import { StatusCodes, TxnStatus } from '../enums';
 import { HexString } from '../types';
-import { TransactionError } from '../types/error';
+import { ServiceErrorFields, TransactionError } from '../types/error';
 
 export const BRIDGE_ERRORS = {
   BridgeCallFailed: 'BridgeCallFailed',
@@ -22,8 +22,27 @@ export const getRevertMsg = (res: string) => {
   return msg;
 };
 
-export const isAxiosError = (error: unknown): error is AxiosError => {
+export const isAxiosError = <T = unknown>(error: unknown): error is AxiosError<T> => {
   return Boolean(error) && (error as AxiosError).isAxiosError;
+};
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
+
+const withNestedErrorAsDefaults = (answer: Record<string, unknown>): Record<string, unknown> =>
+  isRecord(answer.error) ? { ...answer.error, ...answer } : answer;
+
+export const getServiceErrorFields = (error: unknown): ServiceErrorFields => {
+  const answer = isAxiosError(error) ? error.response?.data : undefined;
+  if (!isRecord(answer)) return {};
+  const { errorCode, kind, action, retryable, retryAfter, requestId } = withNestedErrorAsDefaults(answer);
+  return {
+    ...(typeof errorCode === 'string' && { errorCode }),
+    ...(typeof kind === 'string' && { kind }),
+    ...(typeof action === 'string' && { action }),
+    ...(typeof retryable === 'boolean' && { retryable }),
+    ...(typeof retryAfter === 'number' && { retryAfter }),
+    ...(typeof requestId === 'string' && { requestId }),
+  };
 };
 
 export const handleViemTransactionError = ({ error }: { error: any }): TransactionError => {

@@ -29,6 +29,7 @@ pnpm add @dzapio/sdk
     - [Build Zap Transaction](#build-zap-transaction)
     - [Zap](#zap)
     - [Get Zap Transaction Status](#get-zap-transaction-status)
+  - [Error Fields](#error-fields)
   - [Token Utilities](#token-utilities)
   - [Chain Utilities](#chain-utilities)
   - [Approval and Signature Utilities](#approval-and-signature-utilities)
@@ -181,6 +182,33 @@ const dZapWithCustomRpc = DZapClient.getInstance('YOUR_API_KEY', customRpcUrls);
   - `Promise<ZapTxnStatusResponse>`
 - **Description:**
   Returns the status of a Zap transaction (pending, completed, failed).
+
+---
+
+### Error Fields
+
+When the API refuses to build a transaction, or to send a gasless one, the result of `trade()`, `tradeGasless()` and `zap()` also has the fields below. A field that the API did not send is left out.
+
+| Field        | Type      | Meaning                                                                              |
+| ------------ | --------- | ------------------------------------------------------------------------------------ |
+| `errorCode`  | `string`  | A fixed name, such as `INSUFFICIENT_ALLOWANCE`. Check this and not the message text. |
+| `kind`       | `string`  | The group, such as `TXN_WILL_FAIL`. Use it when you do not know the `errorCode`.     |
+| `action`     | `string`  | What to do next, such as `INCREASE_ALLOWANCE`.                                       |
+| `retryable`  | `boolean` | `true` only if the same request may work later.                                      |
+| `retryAfter` | `number`  | Seconds to wait before a retry.                                                      |
+| `requestId`  | `string`  | The ID to give to DZap support.                                                      |
+
+The API can add new codes, kinds and actions at any time, so handle values you do not know. `code` stays a number, as before. `action` is now typed as `string`. It used to be one of the names in `contractErrorActions`, so check the value before you use it as one of those names.
+
+```typescript
+const result = await client.zap({ request, signer });
+
+if (result.status !== TxnStatus.success) {
+  console.log(result.errorCode, result.action, result.retryable, result.requestId);
+}
+```
+
+`buildTradeTxn()`, `buildZapTxn()`, `getTradeQuotes()`, `getZapQuote()` and the broadcast step of a HyperLiquid `trade()` throw the request error. Read the same fields from it with `getServiceErrorFields(error)`. It returns `{}` for an error that is not an API answer. Some answers, such as a failed gasless send, put part of the fields in a nested `error` object. The SDK reads both places, and a field at the top level wins.
 
 ---
 
