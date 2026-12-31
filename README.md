@@ -169,6 +169,7 @@ const dZapWithCustomRpc = DZapClient.getInstance('YOUR_API_KEY', customRpcUrls);
   - Transaction result
 - **Description:**
   Runs a series of Zap steps as a single operation, building steps from request if not provided.
+  A step with `needsBigBlocks` only fits a HyperEVM big block. If the signer has not turned big blocks on, nothing is sent and the result has the code `StatusCodes.BigBlocksRequired`.
 
 #### Get Zap Transaction Status
 

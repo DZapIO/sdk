@@ -16,6 +16,8 @@ export type ZapEvmTxnDetails = {
   callTo: HexString;
   value: string;
   estimatedGas: string;
+  /** Present when the transaction only fits a HyperEVM big block, which the sending account must have turned on. */
+  needsBigBlocks?: true;
 };
 
 export type ZapBvmTxnDetails = {

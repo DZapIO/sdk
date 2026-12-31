@@ -25,6 +25,18 @@ type TxnStepHandlerParams = {
 };
 
 class ZapTxnStepsHandler {
+  /**
+   * Whether the account sends to HyperEVM small blocks, where a big transaction never gets included. An RPC that can't
+   * tell doesn't hold the zap back.
+   */
+  private static usesSmallBlocks = async ({ chainId, signer, rpcUrls }: Omit<TxnStepHandlerParams, 'txnData'>): Promise<boolean> => {
+    const account = await getSignerAddress(signer);
+    const usingBigBlocks = await getPublicClient({ chainId, rpcUrls })
+      .request<{ Method: 'eth_usingBigBlocks'; Parameters: [HexString]; ReturnType: boolean }>({ method: 'eth_usingBigBlocks', params: [account] })
+      .catch(() => undefined);
+    return usingBigBlocks === false;
+  };
+
   private static sendTxnStep = async ({
     chainId,
     txnData,
@@ -113,6 +125,16 @@ class ZapTxnStepsHandler {
   }): Promise<ZapStepsResult> => {
     try {
       let txnHash: string | undefined;
+
+      // before any step, so the user doesn't pay for an approval first
+      const needsBigBlocks = steps.some(({ data }) => data.type === chainTypes.evm && data.needsBigBlocks);
+      if (needsBigBlocks && (await ZapTxnStepsHandler.usesSmallBlocks({ chainId, signer, rpcUrls }))) {
+        return {
+          status: TxnStatus.error,
+          code: StatusCodes.BigBlocksRequired,
+          errorMsg: 'This zap is too large for a HyperEVM small block. Turn on big blocks for this account and try again.',
+        };
+      }
 
       for (const step of steps) {
         const result = await ZapTxnStepsHandler.processTxnStep({ step, chainId, signer, rpcUrls });
