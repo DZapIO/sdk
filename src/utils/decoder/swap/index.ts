@@ -1,6 +1,7 @@
 import { config } from '../../../config';
 import { chainTypes } from '../../../constants/chains';
 import { SwapInfo } from '../../../types';
+import { toCanonicalCoinType } from '../../sui/graphql';
 import { formatToken } from '../../tokens';
 import { decodeSuivmTransaction } from '../suivm';
 import { decodeSvmTransaction } from '../svm';
@@ -22,11 +23,14 @@ const transactionDecoders: Record<ResolvedChainType, (params: DecodeTransactionP
   [chainTypes.suivm]: decodeSuivmTransaction,
 };
 
+// the same token can be spelled in more than one way
+const tokenKey = (token: string): string => toCanonicalCoinType(formatToken(token));
+
 // deposits of the same token add up, as the transaction moved all of them
 const amountByToken = (tokenAmounts: ReadonlyArray<TokenAmount>): Record<string, bigint> =>
   tokenAmounts.reduce(
     (acc, cur) => {
-      const token = formatToken(cur.token);
+      const token = tokenKey(cur.token);
       acc[token] = (acc[token] ?? BigInt(0)) + cur.amount;
       return acc;
     },
@@ -36,7 +40,7 @@ const amountByToken = (tokenAmounts: ReadonlyArray<TokenAmount>): Record<string,
 const swapCountByToken = (tokens: ReadonlyArray<string>): Record<string, number> =>
   tokens.reduce(
     (acc, cur) => {
-      const token = formatToken(cur);
+      const token = tokenKey(cur);
       acc[token] = (acc[token] ?? 0) + 1;
       return acc;
     },
@@ -52,7 +56,7 @@ const applyTxTokenAmounts = (eventSwapInfo: SwapInfo[] | SwapInfo, txTokenAmount
 
   // the amounts a transaction moved are totals per token, so a token shared by several swaps says nothing about what each of them moved
   const amountOf = (amounts: Record<string, bigint>, swapCounts: Record<string, number>, token: string): bigint | undefined =>
-    swapCounts[formatToken(token)] === 1 ? amounts[formatToken(token)] : undefined;
+    swapCounts[tokenKey(token)] === 1 ? amounts[tokenKey(token)] : undefined;
 
   let isAmountPatched = false;
   const patch = (info: SwapInfo): SwapInfo => {

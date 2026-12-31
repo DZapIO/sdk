@@ -24,7 +24,8 @@ const suiTransaction = async (txHash: string) => {
     'query ($digest: String!) { transaction(digest: $digest) { digest } }',
     { digest: txHash },
   );
-  return data?.transaction ?? null;
+  if (!data) throw new Error(`the sui graphql server failed to look up ${txHash}`);
+  return data.transaction;
 };
 
 describe('swap decoding against mainnet transactions', () => {

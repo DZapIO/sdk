@@ -58,7 +58,8 @@ export async function classifySuivmAddress(params: {
   try {
     const data = await querySuiGraphql<{ package: { address: string } | null }>(PACKAGE_QUERY, { address });
 
-    if (data === undefined) {
+    // only an explicit null says that there is no package; anything else missing is a failed lookup
+    if (data?.package === undefined) {
       return null;
     }
 

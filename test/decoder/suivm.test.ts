@@ -2,6 +2,7 @@ import axios from 'axios';
 import { suiNativeToken } from '../../src/constants/address';
 import { exclusiveChainIds } from '../../src/constants/chains';
 import { decodeSuivmTransaction } from '../../src/utils/decoder/suivm';
+import { patchSwapAmountsFromTx } from '../../src/utils/decoder/swap';
 
 jest.mock('axios');
 
@@ -35,7 +36,40 @@ const serveSwap = (gasSponsor: string) => {
   });
 };
 
+const CETUS_PADDED = '0x06864a6f921804860930db6ddbe2e16acdf8504495ea7481637a1c8b9a8fe54b::cetus::CETUS';
+// the token list drops the leading zero of this package address
+const CETUS_LISTED = '0x6864a6f921804860930db6ddbe2e16acdf8504495ea7481637a1c8b9a8fe54b::cetus::CETUS';
+
+const respond = (data: unknown) => ({ status: 200, data: { data } });
+
+const transactionOf = (overrides: Record<string, unknown> = {}) => ({
+  sender: { address: SENDER },
+  gasInput: { gasSponsor: { address: SENDER } },
+  effects: {
+    gasEffects: { gasSummary: { computationCost: 1500, storageCost: 500, storageRebate: 1000 } },
+    balanceChangesJson: [
+      { amount: '-1001000', coinType: SUI_PADDED, address: SENDER },
+      { amount: '777', coinType: CETUS_PADDED, address: SENDER },
+    ],
+  },
+  ...overrides,
+});
+
+const quotedSwap = (fromToken: string, toToken: string) => ({
+  dex: 'someDex',
+  fromToken,
+  fromAmount: BigInt(1),
+  toToken,
+  returnToAmount: BigInt(2),
+});
+
+const patchSui = (fromToken: string, toToken: string) =>
+  patchSwapAmountsFromTx({ chainType: 'suivm', chainId: exclusiveChainIds.sui, txHash: 'digest', eventSwapInfo: quotedSwap(fromToken, toToken) });
+
 describe('sui transaction decoding', () => {
+  beforeEach(() => (axios.post as jest.Mock).mockReset());
+  afterEach(() => jest.useRealTimers());
+
   it('leaves out the gas the sender paid', async () => {
     serveSwap(SENDER);
 
@@ -64,5 +98,85 @@ describe('sui transaction decoding', () => {
     const result = await decodeSuivmTransaction({ txHash: 'digest', chainId: exclusiveChainIds.sui, rpcUrls: [] });
 
     expect(result).toBeUndefined();
+  });
+
+  it.each([
+    ['as the token list spells them', suiNativeToken, CETUS_LISTED],
+    ['with padded addresses', SUI_PADDED, CETUS_PADDED],
+  ])('reads both amounts of a swap whose tokens are given %s', async (_, fromToken, toToken) => {
+    (axios.post as jest.Mock).mockResolvedValue(respond({ transaction: transactionOf() }));
+
+    expect(await patchSui(fromToken, toToken)).toEqual({
+      swapInfo: { dex: 'someDex', fromToken, fromAmount: BigInt(1_000_000), toToken, returnToAmount: BigInt(777) },
+      isAmountPatched: true,
+    });
+  });
+
+  it('waits for a transaction the server does not have yet', async () => {
+    jest.useFakeTimers();
+    (axios.post as jest.Mock)
+      .mockResolvedValueOnce(respond({ transaction: null }))
+      .mockResolvedValueOnce(respond({ transaction: null }))
+      .mockResolvedValue(respond({ transaction: transactionOf() }));
+
+    const result = patchSui(suiNativeToken, CETUS_LISTED);
+    await jest.advanceTimersByTimeAsync(1_500);
+
+    expect((await result).swapInfo).toMatchObject({ returnToAmount: BigInt(777) });
+    expect(axios.post).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps the quote and says why when the transaction never shows up', async () => {
+    jest.useFakeTimers();
+    (axios.post as jest.Mock).mockResolvedValue(respond({ transaction: null }));
+
+    const result = patchSui(suiNativeToken, CETUS_LISTED);
+    // the widget gives up on the whole lookup after ten seconds
+    await jest.advanceTimersByTimeAsync(9_000);
+
+    expect(await result).toEqual({
+      swapInfo: quotedSwap(suiNativeToken, CETUS_LISTED),
+      isAmountPatched: false,
+      amountPatchError: 'transaction digest not found after 5 attempts',
+    });
+  });
+
+  it('keeps the quote when the server fails or does not answer in time', async () => {
+    (axios.post as jest.Mock).mockRejectedValue(new Error('timeout of 10000ms exceeded'));
+
+    expect(await patchSui(suiNativeToken, CETUS_LISTED)).toEqual({
+      swapInfo: quotedSwap(suiNativeToken, CETUS_LISTED),
+      isAmountPatched: false,
+      amountPatchError: 'timeout of 10000ms exceeded',
+    });
+    expect(axios.post).toHaveBeenCalledWith(expect.any(String), expect.anything(), { timeout: 10_000 });
+  });
+
+  it.each([
+    ['who paid the gas', { gasInput: null }],
+    ['what the gas cost', { effects: { ...transactionOf().effects, gasEffects: null } }],
+  ])('gives no amounts when the answer leaves out %s', async (_, overrides) => {
+    (axios.post as jest.Mock).mockResolvedValue(respond({ transaction: transactionOf(overrides) }));
+
+    expect(await patchSui(suiNativeToken, CETUS_LISTED)).toMatchObject({
+      swapInfo: quotedSwap(suiNativeToken, CETUS_LISTED),
+      isAmountPatched: false,
+    });
+  });
+
+  it('gives no amounts for a failed transaction, which only paid gas', async () => {
+    const effects = { ...transactionOf().effects, balanceChangesJson: [{ amount: '-1000', coinType: SUI_PADDED, address: SENDER }] };
+    (axios.post as jest.Mock).mockResolvedValue(respond({ transaction: transactionOf({ effects }) }));
+
+    expect(await patchSui(suiNativeToken, CETUS_LISTED)).toMatchObject({ isAmountPatched: false });
+  });
+
+  it('gives no received amount to swaps that share the received token', async () => {
+    (axios.post as jest.Mock).mockResolvedValue(respond({ transaction: transactionOf() }));
+    const eventSwapInfo = [quotedSwap(suiNativeToken, CETUS_LISTED), quotedSwap(USDC, CETUS_PADDED)];
+
+    const { swapInfo } = await patchSwapAmountsFromTx({ chainType: 'suivm', chainId: exclusiveChainIds.sui, txHash: 'digest', eventSwapInfo });
+
+    expect(swapInfo).toEqual([{ ...eventSwapInfo[0], fromAmount: BigInt(1_000_000) }, eventSwapInfo[1]]);
   });
 });
