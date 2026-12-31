@@ -128,6 +128,23 @@ describe('swap decoding', () => {
     expect(result.swapInfo).toEqual(quoted({ fromAmount: BigInt(1_000_000) }));
   });
 
+  it('takes the evm deposit of a token that another swap receives, as calldata amounts are not netted', async () => {
+    serveEvmTransaction(
+      multiSwapCalldata([
+        { token: USDC, amount: BigInt(999_000) },
+        { token: WETH, amount: BigInt(5_000) },
+      ]),
+    );
+    const eventSwapInfo = [quoted(), quoted({ fromToken: WETH, toToken: USDC })];
+
+    const result = await patchSwapAmountsFromTx({ chainType: 'evm', chainId: ARBITRUM, txHash: TX_HASH, eventSwapInfo });
+
+    expect(result.swapInfo).toEqual([
+      { ...eventSwapInfo[0], fromAmount: BigInt(999_000) },
+      { ...eventSwapInfo[1], fromAmount: BigInt(5_000) },
+    ]);
+  });
+
   it('keeps the amounts of swaps that share a token, as the transaction only moved their total', async () => {
     decodeSvm.mockResolvedValue({
       sent: [{ token: SOLANA_USDC, amount: BigInt(300_000_000) }],

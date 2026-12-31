@@ -1,6 +1,7 @@
 import { config } from '../../../config';
 import { chainTypes } from '../../../constants/chains';
 import { SwapInfo } from '../../../types';
+import { toCanonicalCoinType } from '../../sui/graphql';
 import { formatToken } from '../../tokens';
 import { decodeSuivmTransaction } from '../suivm';
 import { decodeSvmTransaction } from '../svm';
@@ -22,11 +23,14 @@ const transactionDecoders: Record<ResolvedChainType, (params: DecodeTransactionP
   [chainTypes.suivm]: decodeSuivmTransaction,
 };
 
+// the same token can be spelled in more than one way
+const tokenKey = (token: string): string => toCanonicalCoinType(formatToken(token));
+
 // deposits of the same token add up, as the transaction moved all of them
 const amountByToken = (tokenAmounts: ReadonlyArray<TokenAmount>): Record<string, bigint> =>
   tokenAmounts.reduce(
     (acc, cur) => {
-      const token = formatToken(cur.token);
+      const token = tokenKey(cur.token);
       acc[token] = (acc[token] ?? BigInt(0)) + cur.amount;
       return acc;
     },
@@ -36,7 +40,7 @@ const amountByToken = (tokenAmounts: ReadonlyArray<TokenAmount>): Record<string,
 const swapCountByToken = (tokens: ReadonlyArray<string>): Record<string, number> =>
   tokens.reduce(
     (acc, cur) => {
-      const token = formatToken(cur);
+      const token = tokenKey(cur);
       acc[token] = (acc[token] ?? 0) + 1;
       return acc;
     },
@@ -47,17 +51,17 @@ const applyTxTokenAmounts = (eventSwapInfo: SwapInfo[] | SwapInfo, txTokenAmount
   const swaps = Array.isArray(eventSwapInfo) ? eventSwapInfo : [eventSwapInfo];
   const sentByToken = amountByToken(txTokenAmounts.sent);
   const receivedByToken = amountByToken(txTokenAmounts.received ?? []);
-  const swapsByFromToken = swapCountByToken(swaps.map((info) => info.fromToken));
-  const swapsByToToken = swapCountByToken(swaps.map((info) => info.toToken));
+  // the amounts a transaction moved are totals per token, so a token shared by several swaps says nothing about what each of them moved.
+  // balance changes are also net: a token that one swap received and another spent is shared too. calldata only has what was sent
+  const swapsByToken = swapCountByToken(swaps.flatMap((info) => (txTokenAmounts.received ? [info.fromToken, info.toToken] : [info.fromToken])));
 
-  // the amounts a transaction moved are totals per token, so a token shared by several swaps says nothing about what each of them moved
-  const amountOf = (amounts: Record<string, bigint>, swapCounts: Record<string, number>, token: string): bigint | undefined =>
-    swapCounts[formatToken(token)] === 1 ? amounts[formatToken(token)] : undefined;
+  const amountOf = (amounts: Record<string, bigint>, token: string): bigint | undefined =>
+    swapsByToken[tokenKey(token)] === 1 ? amounts[tokenKey(token)] : undefined;
 
   let isAmountPatched = false;
   const patch = (info: SwapInfo): SwapInfo => {
-    const fromAmount = amountOf(sentByToken, swapsByFromToken, info.fromToken);
-    const returnToAmount = amountOf(receivedByToken, swapsByToToken, info.toToken);
+    const fromAmount = amountOf(sentByToken, info.fromToken);
+    const returnToAmount = amountOf(receivedByToken, info.toToken);
     isAmountPatched = isAmountPatched || fromAmount !== undefined || returnToAmount !== undefined;
     return { ...info, fromAmount: fromAmount ?? info.fromAmount, returnToAmount: returnToAmount ?? info.returnToAmount };
   };
