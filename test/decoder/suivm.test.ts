@@ -196,6 +196,20 @@ describe('sui transaction decoding', () => {
     expect((await patchSui(USDC, `0xc::lp::LP<${suiNativeToken}, ${CETUS_LISTED}>`)).swapInfo).toMatchObject({ returnToAmount: BigInt(5) });
   });
 
+  it('leaves a module name that looks like an address as it is', async () => {
+    const packageAddress = `0x${'0'.repeat(63)}a`;
+    const effects = {
+      ...transactionOf().effects,
+      balanceChangesJson: [
+        { amount: '5', coinType: `${packageAddress}::m0x2::COIN`, address: SENDER },
+        { amount: '7', coinType: `${packageAddress}::m0x02::COIN`, address: SENDER },
+      ],
+    };
+    (axios.post as jest.Mock).mockResolvedValue(respond({ transaction: transactionOf({ effects }) }));
+
+    expect((await patchSui(USDC, '0xa::m0x2::COIN')).swapInfo).toMatchObject({ returnToAmount: BigInt(5) });
+  });
+
   it('keeps the quote of a token that one swap received and another spent, as only the net amount is known', async () => {
     // the first swap received 5 SUI and the second spent 2 of them
     const effects = {

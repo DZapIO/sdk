@@ -15,7 +15,7 @@ export const querySuiGraphql = async <T>(query: string, variables: Record<string
 
 // a coin type can have other coin types in it, e.g. 0xc::lp::LP<0x2::sui::SUI>
 const padCoinType = (coinType: string): string =>
-  coinType.replace(/0x([0-9a-f]{1,64})(?=::)/gi, (_, address: string) => `0x${address.toLowerCase().padStart(64, '0')}`);
+  coinType.replace(/\b0x([0-9a-f]{1,64})(?=::)/gi, (_, address: string) => `0x${address.toLowerCase().padStart(64, '0')}`);
 
 const suiNativePadded = padCoinType(suiNativeToken);
 
