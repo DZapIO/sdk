@@ -656,7 +656,7 @@ class DZapClient {
    * @param params.eventSwapInfo - Non-EVM: the swap info to patch with the actual amounts
    * @param params.service - The DZap service type that generated the transaction
    * @param params.chainId - The blockchain network ID where the transaction occurred
-   * @param params.rpcUrls - Optional custom RPC URLs to read the transaction from
+   * @param params.rpcUrls - Optional custom RPC URLs to read the transaction from. Sui is read through Sui's public GraphQL server, so these are not used there
    * @returns Promise resolving to the swap info and failed swap pairs. `isAmountPatched` tells whether the
    * amounts were read from the transaction; when they could not be, the swap info is returned as given and
    * `amountPatchError` says why.
