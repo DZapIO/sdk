@@ -103,6 +103,7 @@ describe('sui transaction decoding', () => {
   it.each([
     ['as the token list spells them', suiNativeToken, CETUS_LISTED],
     ['with padded addresses', SUI_PADDED, CETUS_PADDED],
+    ['with capital letters in the address', suiNativeToken, '0x6864A6F921804860930DB6DDBE2E16ACDF8504495EA7481637A1C8B9A8FE54B::cetus::CETUS'],
   ])('reads both amounts of a swap whose tokens are given %s', async (_, fromToken, toToken) => {
     (axios.post as jest.Mock).mockResolvedValue(respond({ transaction: transactionOf() }));
 
@@ -165,6 +166,18 @@ describe('sui transaction decoding', () => {
           ...transactionOf().effects,
           balanceChangesJson: [
             { amount: '777', coinType: CETUS_PADDED, address: null },
+            { amount: '-1001000', coinType: SUI_PADDED, address: SENDER },
+          ],
+        },
+      },
+    ],
+    [
+      'which coin moved',
+      {
+        effects: {
+          ...transactionOf().effects,
+          balanceChangesJson: [
+            { amount: '777', coinType: null, address: SENDER },
             { amount: '-1001000', coinType: SUI_PADDED, address: SENDER },
           ],
         },
