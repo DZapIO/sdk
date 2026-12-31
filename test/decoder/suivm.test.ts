@@ -120,7 +120,9 @@ describe('sui transaction decoding', () => {
       .mockResolvedValue(respond({ transaction: transactionOf() }));
 
     const result = patchSui(suiNativeToken, CETUS_LISTED);
-    await jest.advanceTimersByTimeAsync(1_500);
+    await jest.advanceTimersByTimeAsync(1_499);
+    expect(axios.post).toHaveBeenCalledTimes(2);
+    await jest.advanceTimersByTimeAsync(1);
 
     expect((await result).swapInfo).toMatchObject({ returnToAmount: BigInt(777) });
     expect(axios.post).toHaveBeenCalledTimes(3);
@@ -142,19 +144,32 @@ describe('sui transaction decoding', () => {
   });
 
   it('keeps the quote when the server fails or does not answer in time', async () => {
-    (axios.post as jest.Mock).mockRejectedValue(new Error('timeout of 10000ms exceeded'));
+    (axios.post as jest.Mock).mockRejectedValue(new Error('timeout of 5000ms exceeded'));
 
     expect(await patchSui(suiNativeToken, CETUS_LISTED)).toEqual({
       swapInfo: quotedSwap(suiNativeToken, CETUS_LISTED),
       isAmountPatched: false,
-      amountPatchError: 'timeout of 10000ms exceeded',
+      amountPatchError: 'timeout of 5000ms exceeded',
     });
-    expect(axios.post).toHaveBeenCalledWith(expect.any(String), expect.anything(), { timeout: 10_000 });
+    expect(axios.post).toHaveBeenCalledWith(expect.any(String), expect.anything(), { timeout: 5_000 });
   });
 
   it.each([
+    ['who sent it', { sender: null }],
     ['who paid the gas', { gasInput: null }],
     ['what the gas cost', { effects: { ...transactionOf().effects, gasEffects: null } }],
+    [
+      'whose balance changed',
+      {
+        effects: {
+          ...transactionOf().effects,
+          balanceChangesJson: [
+            { amount: '777', coinType: CETUS_PADDED, address: null },
+            { amount: '-1001000', coinType: SUI_PADDED, address: SENDER },
+          ],
+        },
+      },
+    ],
   ])('gives no amounts when the answer leaves out %s', async (_, overrides) => {
     (axios.post as jest.Mock).mockResolvedValue(respond({ transaction: transactionOf(overrides) }));
 
@@ -169,6 +184,37 @@ describe('sui transaction decoding', () => {
     (axios.post as jest.Mock).mockResolvedValue(respond({ transaction: transactionOf({ effects }) }));
 
     expect(await patchSui(suiNativeToken, CETUS_LISTED)).toMatchObject({ isAmountPatched: false });
+  });
+
+  it('matches a coin whose type has another coin in it', async () => {
+    const effects = {
+      ...transactionOf().effects,
+      balanceChangesJson: [{ amount: '5', coinType: `0x${'0'.repeat(63)}c::lp::LP<${SUI_PADDED}, ${CETUS_PADDED}>`, address: SENDER }],
+    };
+    (axios.post as jest.Mock).mockResolvedValue(respond({ transaction: transactionOf({ effects }) }));
+
+    expect((await patchSui(USDC, `0xc::lp::LP<${suiNativeToken}, ${CETUS_LISTED}>`)).swapInfo).toMatchObject({ returnToAmount: BigInt(5) });
+  });
+
+  it('keeps the quote of a token that one swap received and another spent, as only the net amount is known', async () => {
+    // the first swap received 5 SUI and the second spent 2 of them
+    const effects = {
+      ...transactionOf().effects,
+      balanceChangesJson: [
+        { amount: '-10', coinType: USDC, address: SENDER },
+        { amount: '2999999000', coinType: SUI_PADDED, address: SENDER },
+        { amount: '777', coinType: CETUS_PADDED, address: SENDER },
+      ],
+    };
+    (axios.post as jest.Mock).mockResolvedValue(respond({ transaction: transactionOf({ effects }) }));
+    const eventSwapInfo = [quotedSwap(USDC, suiNativeToken), quotedSwap(suiNativeToken, CETUS_LISTED)];
+
+    const { swapInfo } = await patchSwapAmountsFromTx({ chainType: 'suivm', chainId: exclusiveChainIds.sui, txHash: 'digest', eventSwapInfo });
+
+    expect(swapInfo).toEqual([
+      { ...eventSwapInfo[0], fromAmount: BigInt(10) },
+      { ...eventSwapInfo[1], returnToAmount: BigInt(777) },
+    ]);
   });
 
   it('gives no received amount to swaps that share the received token', async () => {

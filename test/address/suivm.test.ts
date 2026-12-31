@@ -26,6 +26,7 @@ describe('sui address classification', () => {
 
   it.each([
     ['a query error', { data: null, errors: [{ message: 'boom' }] }],
+    ['a partial answer', { data: { package: null }, errors: [{ message: 'boom' }] }],
     ['no data', { data: null }],
     ['data without the package', { data: {} }],
     ['a page instead of json', '<html></html>'],
@@ -36,10 +37,10 @@ describe('sui address classification', () => {
   });
 
   it('gives no verdict when the server fails or does not answer in time', async () => {
-    post.mockRejectedValue(new Error('timeout of 10000ms exceeded'));
+    post.mockRejectedValue(new Error('timeout of 5000ms exceeded'));
 
     expect(await classify()).toBeNull();
-    expect(post).toHaveBeenCalledWith(expect.any(String), expect.anything(), { timeout: 10_000 });
+    expect(post).toHaveBeenCalledWith(expect.any(String), expect.anything(), { timeout: 5_000 });
   });
 
   it('knows a malformed address and a coin type without asking the server', async () => {

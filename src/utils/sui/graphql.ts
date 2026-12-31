@@ -1,9 +1,9 @@
 import axios from 'axios';
 import { suiNativeToken } from '../../constants/address';
 
-// Sui removed JSON-RPC from full nodes in v1.82; GraphQL is the remaining HTTP+JSON interface
-export const SUI_GRAPHQL_URL = 'https://graphql.mainnet.sui.io/graphql';
-const SUI_GRAPHQL_TIMEOUT_MS = 10_000;
+// Sui full nodes no longer serve JSON-RPC; GraphQL is the remaining HTTP+JSON interface
+const SUI_GRAPHQL_URL = 'https://graphql.mainnet.sui.io/graphql';
+const SUI_GRAPHQL_TIMEOUT_MS = 5_000;
 
 export const querySuiGraphql = async <T>(query: string, variables: Record<string, unknown>): Promise<T | undefined> => {
   const response = await axios.post(SUI_GRAPHQL_URL, { query, variables }, { timeout: SUI_GRAPHQL_TIMEOUT_MS });
@@ -13,13 +13,9 @@ export const querySuiGraphql = async <T>(query: string, variables: Record<string
   return response.data?.data as T | undefined;
 };
 
-const padCoinType = (coinType: string): string => {
-  const parts = coinType.split('::');
-  if (parts.length !== 3 || !parts[0].startsWith('0x')) return coinType;
-  const address = parts[0].slice(2).toLowerCase();
-  if (address.length > 64) return coinType;
-  return `0x${address.padStart(64, '0')}::${parts[1]}::${parts[2]}`;
-};
+// a coin type can have other coin types in it, e.g. 0xc::lp::LP<0x2::sui::SUI>
+const padCoinType = (coinType: string): string =>
+  coinType.replace(/0x([0-9a-f]{1,64})(?=::)/gi, (_, address: string) => `0x${address.toLowerCase().padStart(64, '0')}`);
 
 const suiNativePadded = padCoinType(suiNativeToken);
 

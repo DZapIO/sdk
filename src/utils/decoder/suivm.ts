@@ -54,6 +54,10 @@ export const decodeSuivmTransaction = async ({ txHash }: DecodeTransactionParame
   if (!sender || !balanceChanges || !gasUsed || !gasPayer) {
     return undefined;
   }
+  // a change that can't be attributed may be the sender's
+  if (balanceChanges.some((change) => !change.coinType || !change.address)) {
+    return undefined;
+  }
 
   // the sender's SUI balance change is net of the gas it paid, which was not traded. a sponsored
   // transaction's gas is paid by its sponsor, so the sender's balance change is the trade alone
@@ -62,10 +66,9 @@ export const decodeSuivmTransaction = async ({ txHash }: DecodeTransactionParame
   const sent: TokenAmount[] = [];
   const received: TokenAmount[] = [];
   balanceChanges.forEach((change) => {
-    const coinType = change.coinType;
-    if (!coinType || change.address !== sender) return;
+    if (!change.coinType || change.address !== sender) return;
 
-    const token = toCanonicalCoinType(coinType);
+    const token = toCanonicalCoinType(change.coinType);
     const amount = BigInt(change.amount) + (token === suiNativeToken ? gasCost : BigInt(0));
     if (amount < BigInt(0)) {
       sent.push({ token, amount: -amount });

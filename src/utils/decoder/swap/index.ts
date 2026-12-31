@@ -51,17 +51,17 @@ const applyTxTokenAmounts = (eventSwapInfo: SwapInfo[] | SwapInfo, txTokenAmount
   const swaps = Array.isArray(eventSwapInfo) ? eventSwapInfo : [eventSwapInfo];
   const sentByToken = amountByToken(txTokenAmounts.sent);
   const receivedByToken = amountByToken(txTokenAmounts.received ?? []);
-  const swapsByFromToken = swapCountByToken(swaps.map((info) => info.fromToken));
-  const swapsByToToken = swapCountByToken(swaps.map((info) => info.toToken));
+  // the amounts a transaction moved are totals per token, so a token shared by several swaps says nothing about what each of them moved.
+  // balance changes are also net: a token that one swap received and another spent is shared too. calldata only has what was sent
+  const swapsByToken = swapCountByToken(swaps.flatMap((info) => (txTokenAmounts.received ? [info.fromToken, info.toToken] : [info.fromToken])));
 
-  // the amounts a transaction moved are totals per token, so a token shared by several swaps says nothing about what each of them moved
-  const amountOf = (amounts: Record<string, bigint>, swapCounts: Record<string, number>, token: string): bigint | undefined =>
-    swapCounts[tokenKey(token)] === 1 ? amounts[tokenKey(token)] : undefined;
+  const amountOf = (amounts: Record<string, bigint>, token: string): bigint | undefined =>
+    swapsByToken[tokenKey(token)] === 1 ? amounts[tokenKey(token)] : undefined;
 
   let isAmountPatched = false;
   const patch = (info: SwapInfo): SwapInfo => {
-    const fromAmount = amountOf(sentByToken, swapsByFromToken, info.fromToken);
-    const returnToAmount = amountOf(receivedByToken, swapsByToToken, info.toToken);
+    const fromAmount = amountOf(sentByToken, info.fromToken);
+    const returnToAmount = amountOf(receivedByToken, info.toToken);
     isAmountPatched = isAmountPatched || fromAmount !== undefined || returnToAmount !== undefined;
     return { ...info, fromAmount: fromAmount ?? info.fromAmount, returnToAmount: returnToAmount ?? info.returnToAmount };
   };
