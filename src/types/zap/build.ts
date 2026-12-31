@@ -14,12 +14,6 @@ export type ZapRouteRequestPoolDetails = {
   metadata?: unknown;
 };
 
-export type ZapIntegratorConfig = {
-  id: string;
-  feeBps: number;
-  wallet: string;
-};
-
 export type ZapBuildTxnResponse = {
   approvalData: {
     callTo: HexString;
@@ -46,7 +40,6 @@ export type ZapBuildTxnRequest = {
   refundee: string;
   slippage: number;
   account: string;
-  integrator?: ZapIntegratorConfig;
   permitData?: string;
   preExecutionStepsData?: ZapPreExecutionStepData[];
   amount?: string;

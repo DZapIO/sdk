@@ -1,6 +1,6 @@
 {
   "name": "@dzapio/sdk",
-  "version": "2.0.56",
+  "version": "2.0.58",
   "description": "A TypeScript/JavaScript SDK for interacting with the DZap protocol, providing utilities for DeFi operations including Swaps, Bridges, and Zaps.",
   "main": "dist/index.js",
   "source": "src/index.ts",
@@ -85,7 +85,7 @@
   ],
   "devDependencies": {
     "@types/jest": "^30.0.0",
-    "@types/node": "^24.0.7",
+    "@types/node": "^26.6.12",
     "@typescript-eslint/eslint-plugin": "^6.13.1",
     "@typescript-eslint/parser": "^6.13.1",
     "eslint": "^8.54.0",
@@ -112,7 +112,7 @@
     "ethers": "5.7.2",
     "node-cache": "^5.1.2",
     "tonweb": "^0.0.66",
-    "viem": "2.56.5"
+    "viem": "2.58.14"
   },
   "repository": {
     "type": "git",

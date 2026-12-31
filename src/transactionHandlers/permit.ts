@@ -48,18 +48,20 @@ class PermitTxnHandler {
     }
 
     const amount = oneToMany && isFirstToken ? totalSrcAmount : BigInt(token.amount);
-    const eip2612PermitData = await checkEIP2612PermitSupport({
-      address: token.address,
-      chainId,
-      rpcUrls,
-      owner: account,
-      permit: token.permit,
-    });
+    // Only EIP-2612 and AutoPermit need the on-chain support check. A later one-to-many entry in explicit EIP-2612 mode is covered by
+    // the first entry's permit, so it skips the check (and its RPC call) too.
+    const needsEip2612Check = permitType === PermitTypes.AutoPermit || (permitType === PermitTypes.EIP2612Permit && !(oneToMany && !isFirstToken));
+    const eip2612PermitData = needsEip2612Check
+      ? await checkEIP2612PermitSupport({
+          address: token.address,
+          chainId,
+          rpcUrls,
+          owner: account,
+          permit: token.permit,
+        })
+      : { supportsPermit: false };
     if (permitType === PermitTypes.EIP2612Permit || (permitType === PermitTypes.AutoPermit && eip2612PermitData.supportsPermit)) {
-      if (!eip2612PermitData.supportsPermit || !eip2612PermitData.data) {
-        throw new Error('Token does not support EIP-2612 permits');
-      }
-
+      // A later one-to-many entry for the same token is covered by the first entry's permit, so it needs no support check of its own.
       if (oneToMany && !isFirstToken) {
         return {
           status: TxnStatus.success,
@@ -68,6 +70,10 @@ class PermitTxnHandler {
           nonce: BigInt(0), // For EIP2612 permits, nonce is not used it's already set in permitData
           permitType: PermitTypes.EIP2612Permit,
         };
+      }
+
+      if (!eip2612PermitData.supportsPermit || !eip2612PermitData.data) {
+        throw new Error(`Token does not support EIP-2612 permits${eip2612PermitData.reason ? `: ${eip2612PermitData.reason}` : ''}`);
       }
       const { permitData, status, code } = await getEIP2612PermitSignature({
         ...params,
@@ -81,6 +87,7 @@ class PermitTxnHandler {
         version: eip2612PermitData.data.version,
         name: eip2612PermitData.data.name,
         nonce: eip2612PermitData.data.nonce,
+        domain: eip2612PermitData.data.domain,
       });
       return {
         status,
