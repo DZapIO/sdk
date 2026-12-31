@@ -47,6 +47,7 @@ export enum StatusCodes {
   UserRejectedRequest = 4001,
   Success = 200,
   FunctionNotFound = 32771, // 0x8003
+  BigBlocksRequired = 32772, // the account must turn on HyperEVM big blocks first
   Error = 500, // @TODO update as per need
   WalletRPCFailure = 429,
   SimulationFailure = 417,
