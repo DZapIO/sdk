@@ -164,6 +164,17 @@ describe('TradeTxnHandler.buildGaslessTxAndSignPermit', () => {
     });
   });
 
+  it('builds a gasless transaction first when none is given', async () => {
+    mockedFetchBuild.mockResolvedValue(buildTxnData());
+    mockedExecute.mockResolvedValue({ status: TxnStatus.success, txnHash: TX_ID });
+    const request = { ...buildRequest(true), gasless: false };
+
+    const result = await TradeTxnHandler.buildGaslessTxAndSignPermit({ request, signer: {} as WalletClient, rpcUrls: [], spender: SPENDER });
+
+    expect(mockedFetchBuild).toHaveBeenCalledWith({ ...request, gasless: true });
+    expect(result).toEqual({ status: TxnStatus.success, code: StatusCodes.Success, txnHash: TX_ID });
+  });
+
   describe('executeTx failures', () => {
     const details = { expected: 'EIP2612Permit', received: 'PermitBatchWitnessTransferFrom' };
 
@@ -232,6 +243,18 @@ describe('TradeTxnHandler.buildGaslessTxAndSignPermit', () => {
       const result = await runGasless(true, buildTxnData());
 
       expect(result).toEqual({ status: TxnStatus.error, errorMsg: 'Simulation Failed', error: 'Inner', code: -3210, action: 'CONTACT_SUPPORT' });
+    });
+
+    it.each([
+      ['has no code', { message: 'Execution reverted' }, 'Execution reverted'],
+      ['is null', null, undefined],
+      ['has a message and a code of the wrong type', { message: ['x'], code: '-3010' }, undefined],
+    ])('uses the HTTP status as the code of a 417 whose body %s', async (_name, body, error) => {
+      mockedExecute.mockRejectedValue(axiosErrorWith(417, body));
+
+      const result = await runGasless(true, buildTxnData());
+
+      expect(result).toEqual({ status: TxnStatus.error, errorMsg: 'Simulation Failed', error, code: 417 });
     });
 
     it('reports an error when executeTx answers 200 with a status that is not success', async () => {
@@ -345,6 +368,17 @@ describe('TradeTxnHandler.buildGaslessTxAndSignPermit', () => {
       const result = await runGasless(true, buildTxnData());
 
       expect(result).toEqual({ status: TxnStatus.error, errorMsg: 'Params Failed: "Internal error"', error: body, code: 500 });
+    });
+
+    it.each([
+      ['an error object without a message', { error: { code: -1 } }],
+      ['a page from a proxy', '<html>Bad gateway</html>'],
+    ])('shows no text for a 502 that carries %s', async (_name, body) => {
+      mockedExecute.mockRejectedValue(axiosErrorWith(502, body));
+
+      const result = await runGasless(true, buildTxnData());
+
+      expect(result).toEqual({ status: TxnStatus.error, errorMsg: 'Params Failed: undefined', error: body, code: 502 });
     });
 
     it('returns the generic error code when the request gets no response', async () => {
