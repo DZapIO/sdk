@@ -430,12 +430,15 @@ export type TradeBuildTxnResponse = TradeGasBuildTxnResponse & {
 
 export type GaslessTxTypes = keyof typeof GaslessTxType;
 
+export type GaslessPermitType = typeof PermitTypes.EIP2612Permit | typeof PermitTypes.PermitBatchWitnessTransferFrom;
+
 type BridgeGaslessTxData = {
   executorFeesHash: HexString;
   swapDataHash?: HexString; //undefined for eip2612, bridge only,
   adapterDataHash: HexString;
   txType: typeof GaslessTxType.bridge;
   value: string;
+  permitType?: GaslessPermitType;
 };
 
 type SwapGaslessTxData = {
@@ -443,6 +446,7 @@ type SwapGaslessTxData = {
   swapDataHash: HexString;
   txType: typeof GaslessTxType.swap;
   value: string;
+  permitType?: GaslessPermitType;
 };
 
 export type GaslessTradeBuildTxnResponse = {
@@ -467,6 +471,7 @@ export type DZapTransactionResponse = {
   errorMsg?: string;
   code: StatusCodes | number;
   action?: keyof typeof contractErrorActions;
+  details?: unknown;
   txnHash?: HexString;
   error?: unknown;
   additionalInfo?: Record<string, unknown>;

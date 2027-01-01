@@ -7,7 +7,6 @@ import { PermitTypes } from '../constants/permit';
 import { ContractVersion, StatusCodes, TxnStatus } from '../enums';
 import {
   AdditionalInfo,
-  ContractErrorResponse,
   DZapTransactionResponse,
   GaslessTradeBuildTxnResponse,
   HexString,
@@ -18,9 +17,20 @@ import { isTypeSigner } from '../utils';
 import { generateApprovalBatchCalls } from '../utils/eip-5792/batchApproveTokens';
 import { BatchCallParams, sendBatchCalls } from '../utils/eip-5792/sendBatchCalls';
 import { waitForBatchTransactionReceipt } from '../utils/eip-5792/waitForBatchTransactionReceipt';
-import { handleViemTransactionError, isAxiosError } from '../utils/errors';
+import { handleViemTransactionError, isAxiosError, toApiTxnErrorResponse } from '../utils/errors';
 import { HyperLiquidTxHandler } from './hyperliquid';
 import PermitTxnHandler from './permit';
+
+type GaslessSignedIntent = NonNullable<Awaited<ReturnType<typeof PermitTxnHandler.signGaslessUserIntent>>['data']>;
+
+type BuildGaslessTxParams = {
+  request: TradeBuildTxnRequest;
+  signer: Signer | WalletClient;
+  rpcUrls: string[];
+  spender: HexString;
+  txnData?: GaslessTradeBuildTxnResponse;
+  txnStatusCallback?: (status: TxnStatus) => void;
+};
 
 class TradeTxnHandler {
   private static sendTransaction = async (
@@ -163,28 +173,59 @@ class TradeTxnHandler {
 
       console.log('Using viem walletClient - sending regular transaction.');
       return this.sendTransaction(signer, txnParams, chainId, additionalInfo, updatedQuotes);
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.log({ error });
       if (isAxiosError(error)) {
-        if (error?.response?.status === StatusCodes.SimulationFailure) {
-          return {
-            status: TxnStatus.error,
-            errorMsg: 'Simulation Failed',
-            error: (error.response?.data as ContractErrorResponse).message,
-            code: (error.response?.data as ContractErrorResponse).code,
-            action: (error.response?.data as ContractErrorResponse).action,
-          };
-        }
-        return {
-          status: TxnStatus.error,
-          errorMsg: 'Params Failed: ' + JSON.stringify((error?.response?.data as any)?.message),
-          error: error?.response?.data ?? error,
-          code: error?.response?.status ?? StatusCodes.Error,
-        };
+        return toApiTxnErrorResponse(error);
       }
       return handleViemTransactionError({ error });
     }
   };
+
+  private static resolveGaslessPermitType = (request: TradeBuildTxnRequest, transaction: GaslessTradeBuildTxnResponse['transaction']) =>
+    transaction.permitType ?? (request.hasPermit2ApprovalForAllTokens ? PermitTypes.PermitBatchWitnessTransferFrom : PermitTypes.EIP2612Permit);
+
+  private static buildGaslessPermit = (request: TradeBuildTxnRequest, signedIntent: GaslessSignedIntent) =>
+    signedIntent.type === PermitTypes.EIP2612Permit
+      ? {
+          permitData: request.data.map((req) => {
+            return {
+              token: req.srcToken as HexString,
+              amount: req.amount,
+              permit: req.permitData as HexString,
+            };
+          }),
+          gaslessIntentNonce: signedIntent.nonce?.toString(),
+          gaslessIntentSignature: signedIntent.signature,
+          gaslessIntentDeadline: signedIntent.deadline?.toString(),
+        }
+      : {
+          batchPermitData: signedIntent.batchPermitData,
+        };
+
+  private static executeSignedGaslessTx = async (
+    request: TradeBuildTxnRequest,
+    txId: HexString,
+    signedIntent: GaslessSignedIntent,
+  ): Promise<DZapTransactionResponse> => {
+    const gaslessTxResp: {
+      status: TxnStatus;
+      txnHash: HexString;
+    } = await executeGaslessTxnData({
+      chainId: request.fromChain,
+      txId,
+      permit: this.buildGaslessPermit(request, signedIntent),
+    });
+    if (gaslessTxResp.status !== TxnStatus.success) {
+      throw new Error('Failed to execute gasless transaction');
+    }
+    return {
+      status: TxnStatus.success,
+      code: StatusCodes.Success,
+      txnHash: gaslessTxResp.txnHash,
+    };
+  };
+
   public static buildGaslessTxAndSignPermit = async ({
     request,
     signer,
@@ -192,28 +233,12 @@ class TradeTxnHandler {
     spender,
     txnData,
     txnStatusCallback,
-  }: {
-    request: TradeBuildTxnRequest;
-    signer: Signer | WalletClient;
-    rpcUrls: string[];
-    spender: HexString;
-    txnData?: GaslessTradeBuildTxnResponse;
-    txnStatusCallback?: (status: TxnStatus) => void;
-  }): Promise<DZapTransactionResponse> => {
+  }: BuildGaslessTxParams): Promise<DZapTransactionResponse> => {
     try {
       const chainId = request.fromChain;
 
-      let buildTxnResponseData: GaslessTradeBuildTxnResponse;
-      if (txnData) {
-        buildTxnResponseData = txnData;
-      } else {
-        buildTxnResponseData = await fetchTradeBuildTxnData({
-          ...request,
-          gasless: true,
-        });
-      }
-
-      const permitType = request.hasPermit2ApprovalForAllTokens ? PermitTypes.PermitBatchWitnessTransferFrom : PermitTypes.EIP2612Permit;
+      const buildTxnResponseData: GaslessTradeBuildTxnResponse = txnData ?? (await fetchTradeBuildTxnData({ ...request, gasless: true }));
+      const permitType = this.resolveGaslessPermitType(request, buildTxnResponseData.transaction);
 
       const txId = buildTxnResponseData.txId;
       const resp = await PermitTxnHandler.signGaslessUserIntent({
@@ -228,72 +253,24 @@ class TradeTxnHandler {
         rpcUrls,
         sender: request.sender,
         spender,
-        permitType,
         signer,
         gasless: true,
         txId,
         service: 'trade',
         contractVersion: ContractVersion.v2,
         ...buildTxnResponseData.transaction,
+        permitType,
       });
 
       if (resp.status === TxnStatus.success && resp.data) {
-        if (txnStatusCallback) {
-          txnStatusCallback(TxnStatus.waitingForExecution);
-        }
-        const permit =
-          resp.data.type === PermitTypes.EIP2612Permit
-            ? {
-                permitData: request.data.map((req) => {
-                  return {
-                    token: req.srcToken as HexString,
-                    amount: req.amount,
-                    permit: req.permitData as HexString,
-                  };
-                }),
-                gaslessIntentNonce: resp.data.nonce?.toString(),
-                gaslessIntentSignature: resp.data.signature,
-                gaslessIntentDeadline: resp.data.deadline?.toString(),
-              }
-            : {
-                batchPermitData: resp.data.batchPermitData,
-              };
-        const gaslessTxResp: {
-          status: TxnStatus;
-          txnHash: HexString;
-        } = await executeGaslessTxnData({
-          chainId: request.fromChain,
-          txId,
-          permit,
-        });
-        if (gaslessTxResp.status !== TxnStatus.success) {
-          throw new Error('Failed to execute gasless transaction');
-        }
-        return {
-          status: TxnStatus.success,
-          code: StatusCodes.Success,
-          txnHash: gaslessTxResp.txnHash as HexString,
-        };
+        txnStatusCallback?.(TxnStatus.waitingForExecution);
+        return await this.executeSignedGaslessTx(request, txId, resp.data);
       }
       throw new Error('Gasless Transaction Failed');
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.log({ error });
       if (isAxiosError(error)) {
-        if (error?.response?.status === StatusCodes.SimulationFailure) {
-          return {
-            status: TxnStatus.error,
-            errorMsg: 'Simulation Failed',
-            error: (error.response?.data as ContractErrorResponse).message,
-            code: (error.response?.data as ContractErrorResponse).code,
-            action: (error.response?.data as ContractErrorResponse).action,
-          };
-        }
-        return {
-          status: TxnStatus.error,
-          errorMsg: 'Params Failed: ' + JSON.stringify((error?.response?.data as any)?.message),
-          error: error?.response?.data ?? error,
-          code: error?.response?.status ?? StatusCodes.Error,
-        };
+        return toApiTxnErrorResponse(error);
       }
       return handleViemTransactionError({ error });
     }
