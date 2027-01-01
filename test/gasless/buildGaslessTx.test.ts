@@ -167,52 +167,84 @@ describe('TradeTxnHandler.buildGaslessTxAndSignPermit', () => {
   describe('executeTx failures', () => {
     const details = { expected: 'EIP2612Permit', received: 'PermitBatchWitnessTransferFrom' };
 
-    it('returns RE_SIGN with the backend code and details when executeTx rejects a permit-type mismatch with 400', async () => {
-      mockedExecute.mockRejectedValue(
-        axiosErrorWith(400, {
-          message: 'Signed permit type does not match',
-          status: 'error',
-          error: { code: -3201, action: 'RE_SIGN', message: 'Signed permit type does not match', hint: 'Sign again', details },
-        }),
-      );
+    it('returns RE_SIGN, the details and the HTTP status when executeTx rejects a permit-type mismatch with 400', async () => {
+      const body = {
+        message: 'Signed permit type does not match',
+        status: 'error',
+        error: { code: -3201, action: 'RE_SIGN', message: 'Signed permit type does not match', hint: 'Sign again', details },
+      };
+      mockedExecute.mockRejectedValue(axiosErrorWith(400, body));
 
       const result = await runGasless(true, buildTxnData(PermitTypes.EIP2612Permit));
 
       expect(result).toEqual({
         status: TxnStatus.error,
         errorMsg: 'Signed permit type does not match',
-        error: 'Signed permit type does not match',
-        code: -3201,
+        error: body,
+        code: 400,
         action: 'RE_SIGN',
         details,
       });
     });
 
-    it('reads code and action from the top level of a 400 body sent by older backends', async () => {
-      mockedExecute.mockRejectedValue(axiosErrorWith(400, { status: 'error', code: -3201, action: 'RE_SIGN', message: 'Sign again', details }));
+    it('reads the action and details from the top level of a 400 body sent by older backends', async () => {
+      const body = { status: 'error', code: -3201, action: 'RE_SIGN', message: 'Sign again', details };
+      mockedExecute.mockRejectedValue(axiosErrorWith(400, body));
 
       const result = await runGasless(true, buildTxnData());
 
-      expect(result).toEqual({ status: TxnStatus.error, errorMsg: 'Sign again', error: 'Sign again', code: -3201, action: 'RE_SIGN', details });
+      expect(result).toEqual({ status: TxnStatus.error, errorMsg: 'Sign again', error: body, code: 400, action: 'RE_SIGN', details });
     });
 
-    it('keeps the backend code of a 400 whose action this SDK version does not know', async () => {
-      mockedExecute.mockRejectedValue(axiosErrorWith(400, { status: 'error', error: { code: -3999, action: 'NEW_ACTION', message: 'Rejected' } }));
+    it('leaves out an action this SDK version does not know and keeps the raw body of the 400', async () => {
+      const body = { status: 'error', error: { code: -3999, action: 'NEW_ACTION', message: 'Rejected' } };
+      mockedExecute.mockRejectedValue(axiosErrorWith(400, body));
 
       const result = await runGasless(true, buildTxnData());
 
-      expect(result).toEqual({ status: TxnStatus.error, errorMsg: 'Rejected', error: 'Rejected', code: -3999 });
+      expect(result).toEqual({ status: TxnStatus.error, errorMsg: 'Rejected', error: body, code: 400 });
     });
 
-    it('returns RETRY with the backend code when executeTx answers 404 for a missing or expired transaction', async () => {
+    it('returns RETRY with the HTTP status when executeTx answers 404 for a missing or expired transaction', async () => {
       const message = 'Gasless transaction data not found or expired';
-      mockedExecute.mockRejectedValue(
-        axiosErrorWith(404, { message, status: 'error', error: { code: -3202, action: 'RETRY', message, hint: 'Build the transaction again' } }),
-      );
+      const body = { message, status: 'error', error: { code: -3202, action: 'RETRY', message, hint: 'Build the transaction again' } };
+      mockedExecute.mockRejectedValue(axiosErrorWith(404, body));
 
       const result = await runGasless(true, buildTxnData());
 
-      expect(result).toEqual({ status: TxnStatus.error, errorMsg: message, error: message, code: -3202, action: 'RETRY' });
+      expect(result).toEqual({ status: TxnStatus.error, errorMsg: message, error: body, code: 404, action: 'RETRY' });
+    });
+
+    it('returns the HTTP status of an order that failed its gas check, so the app can offer a retry', async () => {
+      const message = 'Token transfer failed';
+      const body = { message, status: 'error', error: { code: -2002, action: 'TRY_ANOTHER_ROUTE', message } };
+      mockedExecute.mockRejectedValue(axiosErrorWith(400, body));
+
+      const result = await runGasless(true, buildTxnData());
+
+      expect(result).toEqual({ status: TxnStatus.error, errorMsg: message, error: body, code: 400, action: 'TRY_ANOTHER_ROUTE' });
+    });
+
+    it('prefers the nested error over the top level of the body', async () => {
+      const body = { message: 'Outer', code: -1, action: 'RETRY', error: { code: -3210, action: 'CONTACT_SUPPORT', message: 'Inner' } };
+      mockedExecute.mockRejectedValue(axiosErrorWith(417, body));
+
+      const result = await runGasless(true, buildTxnData());
+
+      expect(result).toEqual({ status: TxnStatus.error, errorMsg: 'Simulation Failed', error: 'Inner', code: -3210, action: 'CONTACT_SUPPORT' });
+    });
+
+    it('reports an error when executeTx answers 200 with a status that is not success', async () => {
+      mockedExecute.mockResolvedValue({ status: TxnStatus.error, txnHash: TX_ID });
+
+      const result = await runGasless(true, buildTxnData());
+
+      expect(result).toEqual({
+        status: TxnStatus.error,
+        errorMsg: 'Failed to execute gasless transaction',
+        error: expect.any(Error),
+        code: StatusCodes.ContractExecutionError,
+      });
     });
 
     it('keeps the HTTP status and raw body for a 404 that carries no structured error', async () => {
@@ -298,11 +330,12 @@ describe('TradeTxnHandler.buildGaslessTxAndSignPermit', () => {
     });
 
     it('returns Request Rejected for a structured 400 that carries no message', async () => {
-      mockedExecute.mockRejectedValue(axiosErrorWith(400, { status: 'error', error: { code: -3201, action: 'RE_SIGN' } }));
+      const body = { status: 'error', error: { code: -3201, action: 'RE_SIGN' } };
+      mockedExecute.mockRejectedValue(axiosErrorWith(400, body));
 
       const result = await runGasless(true, buildTxnData());
 
-      expect(result).toEqual({ status: TxnStatus.error, errorMsg: 'Request Rejected', code: -3201, action: 'RE_SIGN' });
+      expect(result).toEqual({ status: TxnStatus.error, errorMsg: 'Request Rejected', error: body, code: 400, action: 'RE_SIGN' });
     });
 
     it('keeps the HTTP status and raw body for a 500', async () => {
@@ -325,19 +358,48 @@ describe('TradeTxnHandler.buildGaslessTxAndSignPermit', () => {
   });
 
   describe('buildAndSendTransaction failures', () => {
-    it('returns the nested code and action when buildTx fails simulation with 417', async () => {
-      mockedFetchBuild.mockRejectedValue(
-        axiosErrorWith(417, { message: 'No route', status: 'error', error: { code: -3002, action: 'TRY_ANOTHER_ROUTE', message: 'No route' } }),
-      );
-
-      const result = await TradeTxnHandler.buildAndSendTransaction({
+    const runTrade = () =>
+      TradeTxnHandler.buildAndSendTransaction({
         request: { ...buildRequest(false), gasless: false },
         signer: {} as WalletClient,
         batchTransaction: false,
         rpcUrls: [],
       });
 
+    it('returns the nested code and action when buildTx fails simulation with 417', async () => {
+      mockedFetchBuild.mockRejectedValue(
+        axiosErrorWith(417, { message: 'No route', status: 'error', error: { code: -3002, action: 'TRY_ANOTHER_ROUTE', message: 'No route' } }),
+      );
+
+      const result = await runTrade();
+
       expect(result).toEqual({ status: TxnStatus.error, errorMsg: 'Simulation Failed', error: 'No route', code: -3002, action: 'TRY_ANOTHER_ROUTE' });
+    });
+
+    it('returns the action and details when every provider fails and buildTx answers 422', async () => {
+      const providerDetails = { providerErrors: { across: { message: 'UNKNOWN' } } };
+      const body = { status: 'error', message: 'UNKNOWN', code: -1100, action: 'TRY_ANOTHER_ROUTE', details: providerDetails };
+      mockedFetchBuild.mockRejectedValue(axiosErrorWith(422, body));
+
+      const result = await runTrade();
+
+      expect(result).toEqual({
+        status: TxnStatus.error,
+        errorMsg: 'UNKNOWN',
+        error: body,
+        code: 422,
+        action: 'TRY_ANOTHER_ROUTE',
+        details: providerDetails,
+      });
+    });
+
+    it('shows the validation text that buildTx sends in the error field', async () => {
+      const body = { status: 400, error: 'Invalid sender address', value: { sender: '0x12' } };
+      mockedFetchBuild.mockRejectedValue(axiosErrorWith(400, body));
+
+      const result = await runTrade();
+
+      expect(result).toEqual({ status: TxnStatus.error, errorMsg: 'Params Failed: "Invalid sender address"', error: body, code: 400 });
     });
   });
 });

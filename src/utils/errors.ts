@@ -26,6 +26,8 @@ export const isAxiosError = (error: unknown): error is AxiosError => {
   return Boolean(error) && (error as AxiosError).isAxiosError;
 };
 
+const REJECTED_REQUEST_STATUSES: number[] = [StatusCodes.BadRequest, StatusCodes.NotFound, StatusCodes.UnprocessableContent];
+
 type ApiErrorBody = Partial<Pick<ContractErrorResponse, 'message' | 'code' | 'action' | 'details'>>;
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
@@ -48,36 +50,34 @@ const parseApiErrorBody = (data: unknown): ApiErrorBody => {
   };
 };
 
-const toStructuredErrorResponse = (errorMsg: string, body: ApiErrorBody, httpStatus: number): DZapTransactionResponse => ({
-  status: TxnStatus.error,
-  errorMsg,
-  error: body.message,
-  code: body.code ?? httpStatus,
-  action: body.action,
-  details: body.details,
-});
+const getUnstructuredMessage = (data: unknown) => {
+  if (!isRecord(data)) return undefined;
+  return data.message ?? (typeof data.error === 'string' ? data.error : undefined);
+};
 
 const hasStructuredError = (data: unknown, body: ApiErrorBody) => (isRecord(data) && isRecord(data.error)) || body.action !== undefined;
 
-const isRejectedRequestStatus = (httpStatus?: number): httpStatus is StatusCodes.BadRequest | StatusCodes.NotFound =>
-  httpStatus === StatusCodes.BadRequest || httpStatus === StatusCodes.NotFound;
+const isRejectedRequestStatus = (httpStatus: number) => REJECTED_REQUEST_STATUSES.includes(httpStatus);
 
 export const toApiTxnErrorResponse = (error: AxiosError): DZapTransactionResponse => {
-  const httpStatus = error.response?.status;
+  const httpStatus = error.response?.status ?? StatusCodes.Error;
   const data = error.response?.data;
   const body = parseApiErrorBody(data);
   if (httpStatus === StatusCodes.SimulationFailure) {
-    return toStructuredErrorResponse('Simulation Failed', body, httpStatus);
+    return {
+      status: TxnStatus.error,
+      errorMsg: 'Simulation Failed',
+      error: body.message,
+      code: body.code ?? httpStatus,
+      action: body.action,
+      details: body.details,
+    };
   }
+  const refusal = { status: TxnStatus.error, error: data ?? error, code: httpStatus };
   if (isRejectedRequestStatus(httpStatus) && hasStructuredError(data, body)) {
-    return toStructuredErrorResponse(body.message ?? 'Request Rejected', body, httpStatus);
+    return { ...refusal, errorMsg: body.message ?? 'Request Rejected', action: body.action, details: body.details };
   }
-  return {
-    status: TxnStatus.error,
-    errorMsg: 'Params Failed: ' + JSON.stringify(isRecord(data) ? data.message : undefined),
-    error: data ?? error,
-    code: httpStatus ?? StatusCodes.Error,
-  };
+  return { ...refusal, errorMsg: 'Params Failed: ' + JSON.stringify(getUnstructuredMessage(data)) };
 };
 
 export const handleViemTransactionError = ({ error }: { error: any }): TransactionError => {

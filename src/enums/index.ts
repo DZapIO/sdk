@@ -48,6 +48,7 @@ export enum StatusCodes {
   Success = 200,
   BadRequest = 400,
   NotFound = 404,
+  UnprocessableContent = 422,
   FunctionNotFound = 32771, // 0x8003
   Error = 500, // @TODO update as per need
   WalletRPCFailure = 429,
