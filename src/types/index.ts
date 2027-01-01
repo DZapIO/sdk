@@ -48,7 +48,7 @@ export type ContractErrorResponse = {
   code: number;
   message: string;
   error: unknown;
-  action: keyof typeof contractErrorActions;
+  action: string;
   details?: unknown;
 };
 export type CalculatePointsRequest = {

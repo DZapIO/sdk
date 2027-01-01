@@ -207,7 +207,7 @@ describe('trade()', () => {
     expect(await trade()).toStrictEqual({ status: 'error', errorMsg: 'Params Failed: undefined', error: expect.anything(), code: 502 });
   });
 
-  it('returns a simulation failure when its body is empty', async () => {
+  it('returns a simulation failure when its body is null', async () => {
     failBuildWith(417, null);
 
     expect(await trade()).toStrictEqual({ status: 'error', errorMsg: 'Simulation Failed', error: undefined, code: undefined });
@@ -229,6 +229,13 @@ describe('trade()', () => {
     failBuildWith(500, body);
 
     expect(await trade()).toStrictEqual({ status: 'error', errorMsg: 'Params Failed: "x"', error: body, code: 500, requestId: 'an-id' });
+  });
+
+  it('leaves out a request ID of the wrong type', async () => {
+    const body = { message: 'x', requestId: 5 };
+    failBuildWith(500, body);
+
+    expect(await trade()).toStrictEqual({ status: 'error', errorMsg: 'Params Failed: "x"', error: body, code: 500 });
   });
 });
 
