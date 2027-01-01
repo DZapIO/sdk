@@ -62,6 +62,8 @@ const customRpcUrls = {
 const dZapWithCustomRpc = DZapClient.getInstance('YOUR_API_KEY', customRpcUrls);
 ```
 
+> **Sui:** `decodeTxnData`, `patchSwapAmountsFromTx` and `classifyAddress` read Sui through its public GraphQL server (`https://graphql.mainnet.sui.io/graphql`), because Sui full nodes no longer serve JSON-RPC. RPC URLs passed for Sui, here or to these functions, are not used. If your app has a Content Security Policy, allow that server in `connect-src`.
+
 ---
 
 ## Client Methods
