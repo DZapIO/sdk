@@ -98,9 +98,10 @@ class DZapClient {
   }
 
   /**
-   * Returns the singleton instance of DZapClient with optional custom RPC configuration.
+   * Returns the singleton instance of DZapClient with an optional API key and custom RPC configuration.
    * This ensures only one instance of the client exists throughout the application lifecycle.
    *
+   * @param apiKey - Optional DZap API key, sent as `x-api-key`; the server uses it to set the zap integrator and fee wallet
    * @param rpcUrlsByChainId - Optional mapping of chain IDs to custom RPC URLs for blockchain interactions
    * @returns The singleton DZapClient instance
    *
@@ -109,8 +110,8 @@ class DZapClient {
    * // Basic initialization
    * const client = DZapClient.getInstance();
    *
-   * // With custom RPC URLs
-   * const clientWithRpc = DZapClient.getInstance({
+   * // With an API key and custom RPC URLs
+   * const clientWithRpc = DZapClient.getInstance('YOUR_API_KEY', {
    *   1: ['https://eth.llamarpc.com'],
    *   42161: ['https://arbitrum.llamarpc.com']
    * });
@@ -655,7 +656,7 @@ class DZapClient {
    * @param params.eventSwapInfo - Non-EVM: the swap info to patch with the actual amounts
    * @param params.service - The DZap service type that generated the transaction
    * @param params.chainId - The blockchain network ID where the transaction occurred
-   * @param params.rpcUrls - Optional custom RPC URLs to read the transaction from
+   * @param params.rpcUrls - Optional custom RPC URLs to read the transaction from. Sui is read through Sui's public GraphQL server, so these are not used there
    * @returns Promise resolving to the swap info and failed swap pairs. `isAmountPatched` tells whether the
    * amounts were read from the transaction; when they could not be, the swap info is returned as given and
    * `amountPatchError` says why.
