@@ -5,6 +5,7 @@ import { ApprovalModes } from './../constants/approval';
 import { PermitTypes } from './../constants/permit';
 import { AppEnv, ContractVersion, StatusCodes, TxnStatus } from './../enums';
 import { PsbtInput, PsbtOutput } from './btc';
+import { ServiceErrorFields } from './error';
 import { GaslessBridgeParams, GaslessSwapParams } from './permit';
 import { ZapUnderlyingToken } from './zap';
 
@@ -47,7 +48,7 @@ export type ContractErrorResponse = {
   code: number;
   message: string;
   error: unknown;
-  action: keyof typeof contractErrorActions;
+  action: string;
   details?: unknown;
 };
 export type CalculatePointsRequest = {
@@ -462,11 +463,10 @@ export type OtherAvailableAbis = (typeof OtherAbis)[keyof typeof OtherAbis];
 
 export type AppEnvType = `${AppEnv}`;
 
-export type DZapTransactionResponse = {
+export type DZapTransactionResponse = ServiceErrorFields & {
   status: TxnStatus;
   errorMsg?: string;
   code: StatusCodes | number;
-  action?: keyof typeof contractErrorActions;
   txnHash?: HexString;
   error?: unknown;
   additionalInfo?: Record<string, unknown>;

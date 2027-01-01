@@ -4,7 +4,7 @@ import { fetchZapBuildTxnData, fetchZapBundleBuildTx } from '../api';
 import { StatusCodes, TxnStatus } from '../enums';
 import { ZapBuildTxnRequest, ZapBuildTxnResponse, ZapBundleRequest } from '../types/zap';
 import { ZapPreExecutionStep, ZapStep } from '../types/zap/step';
-import { handleViemTransactionError } from '../utils/errors';
+import { getServiceErrorFields, handleViemTransactionError } from '../utils/errors';
 import ZapPreExecutionStepHandler from '../zap/handlers/preExecutionStepHandler';
 import ZapTxnStepsHandler, { ZapStepsResult } from '../zap/handlers/txnStepsHandler';
 
@@ -61,7 +61,7 @@ class ZapTxnHandler {
       return await ZapTxnStepsHandler.handle({ chainId, steps, signer, rpcUrls });
     } catch (error: unknown) {
       console.log({ error });
-      return handleViemTransactionError({ error });
+      return { ...handleViemTransactionError({ error }), ...getServiceErrorFields(error) };
     }
   };
 }
